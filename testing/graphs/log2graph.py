@@ -6,7 +6,7 @@ Usage example:
     >>> log_to_graph(
     ...     "logs/custom/steam_boiler.json",
     ...     {
-    ...         "WaterLevel": ("bar", "blue"),
+    ...         "WaterLevel": ("area", "blue"),
     ...         "Mode": ("line", "green"),
     ...         "M1": ("line", "red", "dashed"),
     ...     },
@@ -15,7 +15,7 @@ Usage example:
 
 Plot spec format (simplified):
     variable -> (plot_type, color_or_args...)
-        plot_type: 'bar' or 'line'
+        plot_type: 'bar', 'line', or 'area'
         color: string passed as the 'color' kwarg
         linestyle (only for line): optional 3rd element ('-', '--', etc.)
 
@@ -36,7 +36,7 @@ Use the 'axis' attribute to share a secondary axis between variables:
     >>> log_to_graph(
     ...     "logs/custom/steam_boiler.json",
     ...     {
-    ...         "WaterLevel": ("bar", {"color": "blue"}),
+    ...         "WaterLevel": ("area", {"color": "blue"}),
     ...         "M1": ("line", {"color": "red", "axis": "shared"}),
     ...         "Mode": ("line", {"color": "green", "axis": "shared"}),
     ...     },
@@ -56,7 +56,7 @@ from typing import Any, Dict, List, Literal, Tuple
 import matplotlib.pyplot as plt
 import numpy as np
 
-PlotType = Literal["bar", "line"]
+PlotType = Literal["bar", "line", "area"]
 
 
 def _resolve_labelstyle(style) -> dict[str, Any]:
@@ -85,6 +85,12 @@ def log_to_graph(
     plot_spec: Any,
     output_path: str | Path = "output.png",
     title: str = "",
+    left_ylabel: str = "Primary Scale",
+    right_ylabel: str = "",
+    left_yticks: list[float] | None = None,
+    right_yticks: list[float] | None = None,
+    left_ylim: tuple[float, float] | None = None,
+    right_ylim: tuple[float, float] | None = None,
     legend_kwargs: dict[str, Any] | None = None,
 ) -> None:
     """Create a matplotlib figure from a test run log file.
@@ -95,6 +101,15 @@ def log_to_graph(
             See module docstring for accepted formats.
         output_path: Where to save the PNG image.
         title: Figure title (defaults to "Test Run Results").
+        left_ylabel: Label for the primary (left) Y-axis.
+        right_ylabel: Label for secondary (right) Y-axis(es).
+            Empty string means no label is shown on the right axis.
+        left_yticks: Custom tick positions for the left Y-axis.
+            None uses matplotlib auto-ticks.
+        right_yticks: Custom tick positions for the right Y-axis(es).
+            None uses matplotlib auto-ticks.
+        left_ylim: Y-axis limits (min, max) for the primary (left) axis.
+        right_ylim: Y-axis limits (min, max) for secondary (right) axes.
         legend_kwargs: Optional dict of keyword arguments passed to
             ``matplotlib.axes.Axes.legend()`` (e.g. ``{"title": "Legend"}``,
             ``{"fontsize": 10, "loc": "upper left"}``). Use the per-variable
@@ -129,7 +144,7 @@ def log_to_graph(
         value = plot_spec[name]
         if isinstance(value, tuple):
             ptype = value[0]
-            if ptype not in ("bar", "line"):
+            if ptype not in ("bar", "line", "area"):
                 raise ValueError(f"Invalid plot type '{ptype}' for variable '{name}'.")
 
             attrs: Dict[str, Any] = {}
@@ -146,7 +161,7 @@ def log_to_graph(
                 attrs["linestyle"] = value[2]
         elif isinstance(value, dict):
             ptype = value.get("type", "line")
-            if ptype not in ("bar", "line"):
+            if ptype not in ("bar", "line", "area"):
                 raise ValueError(f"Invalid plot type '{ptype}' for variable '{name}'.")
             attrs = dict(value)  # shallow copy
         else:
@@ -183,6 +198,12 @@ def log_to_graph(
         for name, ptype, attrs, axis_key, _label_style in normalized:
             if axis_key is not None and axis_key not in seen_keys:
                 ax_new = ax_primary.twinx()
+                if right_ylabel:
+                    ax_new.set_ylabel(right_ylabel)
+                if right_yticks is not None:
+                    ax_new.set_yticks(right_yticks)
+                if right_ylim is not None:
+                    ax_new.set_ylim(right_ylim)
                 axes_by_key[axis_key] = ax_new
                 seen_keys.add(axis_key)
     else:
@@ -210,11 +231,20 @@ def log_to_graph(
             if "linestyle" not in line_attrs and "ls" not in line_attrs:
                 line_attrs["linestyle"] = "-"
             ax.plot(x, y, **line_attrs)
+        elif ptype == "area":
+            area_attrs = {k: v for k, v in attrs.items()}
+            if "alpha" not in area_attrs:
+                area_attrs["alpha"] = 0.3
+            ax.fill_between(x, y, **area_attrs)
 
     # ---- formatting ----
     ax_primary.set_xbound(0, n_ticks)
     ax_primary.set_xlabel("Tick")
-    ax_primary.set_ylabel("Primary Scale")
+    ax_primary.set_ylabel(left_ylabel)
+    if left_yticks is not None:
+        ax_primary.set_yticks(left_yticks)
+    if left_ylim is not None:
+        ax_primary.set_ylim(left_ylim)
     ax_primary.set_title(title or "Test Run Results")
     ax_primary.grid(True, alpha=0.3)
 

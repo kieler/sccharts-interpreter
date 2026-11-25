@@ -17,15 +17,14 @@ def test_steam_boiler():
         {} for _ in range(1000)
     ]
 
-    rand = random.Random(765)
-    pumpBroken = rand.randint(100, 300)
-    waterLevelBroken = rand.randint(400, 700)
+    pumpBroken = 125
+    waterLevelBroken = 375
 
     inputs.insert(pumpBroken, {"SimulateDefectPump1": True})
     inputs.insert(pumpBroken + 100, {"SimulateDefectPump1": False})
 
     inputs.insert(waterLevelBroken, {"SimulateDefectWaterLevel": True})
-    inputs.insert(waterLevelBroken + 50, {"SimulateDefectWaterLevel": False})
+    inputs.insert(waterLevelBroken + 300, {"SimulateDefectWaterLevel": False})
 
     # The model should go to emergency stop here
     inputs.insert(900, {"SimulateDefectSteamLevel": True})

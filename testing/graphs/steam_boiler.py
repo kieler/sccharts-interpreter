@@ -5,7 +5,7 @@ if __name__ == "__main__":
         "./logs/custom/steam_boiler.json",
         {
             "WaterLevel": (
-                "bar",
+                "area",
                 {"color": "blue", "alpha": 0.7, "label": "Water Level"},
             ),
             "Mode": (
@@ -15,7 +15,6 @@ if __name__ == "__main__":
                     "axis": "mode",
                     "linewidth": 3,
                     "label": "Operating Mode",
-                    "labelstyle": "bold",
                 },
             ),
             "M1": (
@@ -24,8 +23,7 @@ if __name__ == "__main__":
                     "color": "red",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "M1",
-                    "labelstyle": "italic",
+                    "label": "M1, M2",
                 },
             ),
             "M2": (
@@ -34,7 +32,7 @@ if __name__ == "__main__":
                     "color": "red",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "M2",
+                    "label": "",
                 },
             ),
             "N1": (
@@ -43,8 +41,7 @@ if __name__ == "__main__":
                     "color": "orange",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "N1",
-                    "labelstyle": "italic",
+                    "label": "N1, N2",
                 },
             ),
             "N2": (
@@ -53,25 +50,27 @@ if __name__ == "__main__":
                     "color": "orange",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "N2",
-                    "labelstyle": "italic",
+                    "label": "",
                 },
             ),
         },
         "./graphs/steam_boiler.png",
         "Steam Boiler",
         legend_kwargs={
-            "title": "System State Legend",
-            "fontsize": 11,
+            "fontsize": 16,
             "loc": "upper left",
         },
+        left_ylabel="kg (Water Level)",
+        right_ylabel="Mode",
+        right_yticks=[0, 1, 2, 3, 4, 5],
+        left_ylim=(0, 950),
     )
 
     log_to_graph(
         "./logs/custom/steam_boiler_comp.json",
         {
             "WaterLevel": (
-                "bar",
+                "area",
                 {"color": "blue", "alpha": 0.7, "label": "Water Level"},
             ),
             "Mode": (
@@ -81,7 +80,6 @@ if __name__ == "__main__":
                     "axis": "mode",
                     "linewidth": 3,
                     "label": "Operating Mode",
-                    "labelstyle": "bold",
                 },
             ),
             "M1": (
@@ -90,8 +88,7 @@ if __name__ == "__main__":
                     "color": "red",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "M1",
-                    "labelstyle": "italic",
+                    "label": "M1, M2",
                 },
             ),
             "M2": (
@@ -100,7 +97,7 @@ if __name__ == "__main__":
                     "color": "red",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "M2",
+                    "label": "",
                 },
             ),
             "N1": (
@@ -109,8 +106,7 @@ if __name__ == "__main__":
                     "color": "orange",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "N1",
-                    "labelstyle": "italic",
+                    "label": "N1, N2",
                 },
             ),
             "N2": (
@@ -119,25 +115,27 @@ if __name__ == "__main__":
                     "color": "orange",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "N2",
-                    "labelstyle": "italic",
+                    "label": "",
                 },
             ),
         },
         "./graphs/steam_boiler_comp.png",
         "Steam Boiler Compiled Version",
         legend_kwargs={
-            "title": "System State Legend",
-            "fontsize": 11,
+            "fontsize": 16,
             "loc": "upper left",
         },
+        left_ylabel="kg (Water Level)",
+        right_ylabel="Mode",
+        right_yticks=[0, 1, 2, 3, 4, 5],
+        left_ylim=(0, 950),
     )
 
     log_to_graph(
         "./logs/custom/steam_boiler_exp.json",
         {
             "WaterLevel": (
-                "bar",
+                "area",
                 {"color": "blue", "alpha": 0.7, "label": "Water Level"},
             ),
             "Mode": (
@@ -147,7 +145,6 @@ if __name__ == "__main__":
                     "axis": "mode",
                     "linewidth": 3,
                     "label": "Operating Mode",
-                    "labelstyle": "bold",
                 },
             ),
             "M1": (
@@ -156,8 +153,7 @@ if __name__ == "__main__":
                     "color": "red",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "M1",
-                    "labelstyle": "italic",
+                    "label": "M1, M2",
                 },
             ),
             "M2": (
@@ -166,7 +162,7 @@ if __name__ == "__main__":
                     "color": "red",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "M2",
+                    "label": "",
                 },
             ),
             "N1": (
@@ -175,8 +171,7 @@ if __name__ == "__main__":
                     "color": "orange",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "N1",
-                    "labelstyle": "italic",
+                    "label": "N1, N2",
                 },
             ),
             "N2": (
@@ -185,18 +180,20 @@ if __name__ == "__main__":
                     "color": "orange",
                     "linewidth": 1,
                     "linestyle": "--",
-                    "label": "N2",
-                    "labelstyle": "italic",
+                    "label": "",
                 },
             ),
         },
         "./graphs/steam_boiler_exp.png",
         "Steam Boiler Expanded Version",
         legend_kwargs={
-            "title": "System State Legend",
-            "fontsize": 11,
+            "fontsize": 16,
             "loc": "upper left",
         },
+        left_ylabel="kg (Water Level)",
+        right_ylabel="Mode",
+        right_yticks=[0, 1, 2, 3, 4, 5],
+        left_ylim=(0, 950),
     )
 
     plot_timings(
