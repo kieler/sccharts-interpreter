@@ -2,11 +2,69 @@ from log2graph import log_to_graph, plot_timings
 
 if __name__ == "__main__":
     log_to_graph(
-        "./logs/custom/steam_boiler.json",
+        [
+            "./logs/custom/steam_boiler.json",
+            "./logs/custom/steam_boiler_comp.json",
+            "./logs/custom/steam_boiler_exp.json",
+        ],
         {
-            "WaterLevel": (
-                "area",
-                {"color": "blue", "alpha": 0.7, "label": "Water Level"},
+            "WaterLevel": [
+                (
+                    "line",
+                    {
+                        "color": "blue",
+                        "linewidth": 3,
+                        "label": "Custom Interpreter Version",
+                    },
+                ),
+                (
+                    "line",
+                    {"color": "orange", "linewidth": 3, "label": "Compiled Simulation"},
+                ),
+                (
+                    "line",
+                    {
+                        "color": "purple",
+                        "linewidth": 3,
+                        "label": "Compiler Expanded Interpreted Version",
+                    },
+                ),
+            ],
+            "N1": (
+                "line",
+                {
+                    "color": "yellow",
+                    "linewidth": 2,
+                    "linestyle": "--",
+                    "label": "N1, N2",
+                },
+            ),
+            "N2": (
+                "line",
+                {
+                    "color": "yellow",
+                    "linewidth": 2,
+                    "linestyle": "--",
+                    "label": "",
+                },
+            ),
+            "M1": (
+                "line",
+                {
+                    "color": "red",
+                    "linewidth": 2,
+                    "linestyle": "--",
+                    "label": "M1, M2",
+                },
+            ),
+            "M2": (
+                "line",
+                {
+                    "color": "red",
+                    "linewidth": 2,
+                    "linestyle": "--",
+                    "label": "",
+                },
             ),
             "Mode": (
                 "line",
@@ -17,180 +75,14 @@ if __name__ == "__main__":
                     "label": "Operating Mode",
                 },
             ),
-            "M1": (
-                "line",
-                {
-                    "color": "red",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "M1, M2",
-                },
-            ),
-            "M2": (
-                "line",
-                {
-                    "color": "red",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "",
-                },
-            ),
-            "N1": (
-                "line",
-                {
-                    "color": "orange",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "N1, N2",
-                },
-            ),
-            "N2": (
-                "line",
-                {
-                    "color": "orange",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "",
-                },
-            ),
         },
-        "./graphs/steam_boiler.png",
+        "./graphs/steam_boiler_water_levels.png",
         "Steam Boiler",
         legend_kwargs={
             "fontsize": 16,
             "loc": "upper left",
         },
-        left_ylabel="kg (Water Level)",
-        right_ylabel="Mode",
-        right_yticks=[0, 1, 2, 3, 4, 5],
-        left_ylim=(0, 950),
-    )
-
-    log_to_graph(
-        "./logs/custom/steam_boiler_comp.json",
-        {
-            "WaterLevel": (
-                "area",
-                {"color": "blue", "alpha": 0.7, "label": "Water Level"},
-            ),
-            "Mode": (
-                "line",
-                {
-                    "color": "green",
-                    "axis": "mode",
-                    "linewidth": 3,
-                    "label": "Operating Mode",
-                },
-            ),
-            "M1": (
-                "line",
-                {
-                    "color": "red",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "M1, M2",
-                },
-            ),
-            "M2": (
-                "line",
-                {
-                    "color": "red",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "",
-                },
-            ),
-            "N1": (
-                "line",
-                {
-                    "color": "orange",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "N1, N2",
-                },
-            ),
-            "N2": (
-                "line",
-                {
-                    "color": "orange",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "",
-                },
-            ),
-        },
-        "./graphs/steam_boiler_comp.png",
-        "Steam Boiler Compiled Version",
-        legend_kwargs={
-            "fontsize": 16,
-            "loc": "upper left",
-        },
-        left_ylabel="kg (Water Level)",
-        right_ylabel="Mode",
-        right_yticks=[0, 1, 2, 3, 4, 5],
-        left_ylim=(0, 950),
-    )
-
-    log_to_graph(
-        "./logs/custom/steam_boiler_exp.json",
-        {
-            "WaterLevel": (
-                "area",
-                {"color": "blue", "alpha": 0.7, "label": "Water Level"},
-            ),
-            "Mode": (
-                "line",
-                {
-                    "color": "green",
-                    "axis": "mode",
-                    "linewidth": 3,
-                    "label": "Operating Mode",
-                },
-            ),
-            "M1": (
-                "line",
-                {
-                    "color": "red",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "M1, M2",
-                },
-            ),
-            "M2": (
-                "line",
-                {
-                    "color": "red",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "",
-                },
-            ),
-            "N1": (
-                "line",
-                {
-                    "color": "orange",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "N1, N2",
-                },
-            ),
-            "N2": (
-                "line",
-                {
-                    "color": "orange",
-                    "linewidth": 1,
-                    "linestyle": "--",
-                    "label": "",
-                },
-            ),
-        },
-        "./graphs/steam_boiler_exp.png",
-        "Steam Boiler Expanded Version",
-        legend_kwargs={
-            "fontsize": 16,
-            "loc": "upper left",
-        },
-        left_ylabel="kg (Water Level)",
+        left_ylabel="Water Level (kg)",
         right_ylabel="Mode",
         right_yticks=[0, 1, 2, 3, 4, 5],
         left_ylim=(0, 950),

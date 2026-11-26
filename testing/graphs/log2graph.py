@@ -1,20 +1,41 @@
 """
 Plot log files from test runs using matplotlib.
 
-Usage example:
+Usage example (single file):
     >>> from testing.log2graph import log_to_graph
     >>> log_to_graph(
     ...     "logs/custom/steam_boiler.json",
     ...     {
-    ...         "WaterLevel": ("area", "blue"),
-    ...         "Mode": ("line", "green"),
-    ...         "M1": ("line", "red", "dashed"),
+    ...         "WaterLevel": ("area", {"color": "blue", "alpha": 0.7}),
+    ...         "Mode": ("line", {"color": "green", "linewidth": 2}),
     ...     },
     ...     output_path="output.png",
     ... )
 
-Plot spec format (simplified):
-    variable -> (plot_type, color_or_args...)
+Usage example (multiple files on one graph):
+    >>> log_to_graph(
+    ...     [
+    ...         "./logs/custom/steam_boiler.json",
+    ...         "./logs/custom/steam_boiler_comp.json",
+    ...         "./logs/custom/steam_boiler_exp.json",
+    ...     ],
+    ...     {
+    ...         # Per-log styles (one entry per log file)
+    ...         "WaterLevel": [
+    ...             ("area", {"color": "blue", "alpha": 0.5, "label": "Original"}),
+    ...             ("area", {"color": "darkblue", "alpha": 0.3}),
+    ...             ("area", {"color": "lightblue", "alpha": 0.4}),
+    ...         ],
+    ...         # Shared style across all logs (auto-label suffixing)
+    ...         "Mode": ("line", {"color": "green"}),
+    ...     },
+    ...     labels=["Original", "Compiled", "KiCo"],  # overrides auto filename labels
+    ...     output_path="comparison.png",
+    ... )
+
+Plot spec format:
+    variable -> (plot_type, color_or_kwargs...)          # single log
+    variable -> [(entry_per_log_file)]                    # multiple logs
         plot_type: 'bar', 'line', or 'area'
         color: string passed as the 'color' kwarg
         linestyle (only for line): optional 3rd element ('-', '--', etc.)
@@ -80,8 +101,50 @@ def _resolve_labelstyle(style) -> dict[str, Any]:
     return {}
 
 
+def _normalize_single_entry(
+    name: str,
+    value: Any,
+) -> Tuple[PlotType, Dict[str, Any], str | None, dict[str, Any] | None]:
+    """Normalize a single plot_spec entry (tuple or dict) into (type, attrs, axis_key, label_style)."""
+    if isinstance(value, tuple):
+        ptype = value[0]
+        if ptype not in ("bar", "line", "area"):
+            raise ValueError(f"Invalid plot type '{ptype}' for variable '{name}'.")
+
+        attrs: Dict[str, Any] = {}
+        if len(value) >= 2:
+            color_arg = value[1]
+            if isinstance(color_arg, dict):
+                attrs.update(color_arg)
+            else:
+                attrs["color"] = color_arg
+
+        if len(value) >= 3 and ptype == "line":
+            attrs["linestyle"] = value[2]
+    elif isinstance(value, dict):
+        ptype = value.get("type", "line")
+        if ptype not in ("bar", "line", "area"):
+            raise ValueError(f"Invalid plot type '{ptype}' for variable '{name}'.")
+        attrs = dict(value)
+    else:
+        raise ValueError(
+            f"Invalid spec for variable '{name}': expected tuple or dict, got {type(value).__name__}"
+        )
+
+    # Resolve label (defaults to variable name; auto-suffix handled by caller) and optional labelstyle
+    if "label" not in attrs:
+        attrs["label"] = name
+    ls = attrs.pop("labelstyle", None)
+    label_style: dict[str, Any] | None = None
+    if ls is not None:
+        label_style = _resolve_labelstyle(ls)
+
+    axis_key = attrs.pop("axis", None)
+    return ptype, attrs, axis_key, label_style
+
+
 def log_to_graph(
-    log_path: str | Path,
+    log_path: str | Path | list[str | Path],
     plot_spec: Any,
     output_path: str | Path = "output.png",
     title: str = "",
@@ -92,13 +155,21 @@ def log_to_graph(
     left_ylim: tuple[float, float] | None = None,
     right_ylim: tuple[float, float] | None = None,
     legend_kwargs: dict[str, Any] | None = None,
+    labels: list[str] | None = None,
 ) -> None:
-    """Create a matplotlib figure from a test run log file.
+    """Create a matplotlib figure from one or more test run log files.
 
     Args:
-        log_path: Path to the JSON log file (e.g. from create_custom_log).
-        plot_spec: Dict mapping variable names to plot config.
-            See module docstring for accepted formats.
+        log_path: A single path to a JSON log file, **or** a list of paths.
+            When multiple paths are given, the same variables are plotted on
+            the shared axes for every log (overlaid).
+        plot_spec: Dict mapping variable names to plot config.  When *log_path*
+            is a single file, each value is ``(type, args...)`` or ``{...}``.
+            When *log_path* is a list, each value can be:
+
+            - a single entry — shared style across all logs, labels auto-suffixed;
+            - a **list** of entries (one per log) — fully independent styling.
+
         output_path: Where to save the PNG image.
         title: Figure title (defaults to "Test Run Results").
         left_ylabel: Label for the primary (left) Y-axis.
@@ -114,77 +185,83 @@ def log_to_graph(
             ``matplotlib.axes.Axes.legend()`` (e.g. ``{"title": "Legend"}``,
             ``{"fontsize": 10, "loc": "upper left"}``). Use the per-variable
             ``"label"`` key in a plot config to customise individual legend labels.
+        labels: Optional list of label strings (one per log file).  Used as the
+            identifier for each file in the legend.  When *log_path* is a single
+            file and a shared entry (see above) is used, ``labels`` acts as the
+            suffix applied to every variable's auto-label (e.g. ``(Original)``).
+            When omitted, the stem of each log file is used instead.
 
     Raises:
-        FileNotFoundError: If log_path doesn't exist.
-        ValueError: If log file is empty or plot_spec has invalid entries.
+        FileNotFoundError: If any log_path doesn't exist.
+        ValueError: If a log file is empty or plot_spec has invalid entries.
     """
-    # ---- load data ----
-    log_file = Path(log_path)
-    if not log_file.exists():
-        raise FileNotFoundError(f"Log file not found: {log_file}")
+    # ---- normalise log_path into a list ----
+    if isinstance(log_path, (str, Path)):
+        log_paths: List[Path] = [Path(log_path)]
+    else:
+        log_paths = [Path(p) for p in log_path]
 
-    with open(log_file) as f:
-        entries = json.load(f)
+    for p in log_paths:
+        if not p.exists():
+            raise FileNotFoundError(f"Log file not found: {p}")
 
-    if not entries:
-        raise ValueError("Log file contains no data.")
+    # ---- resolve labels per log ----
+    n_logs = len(log_paths)
+    if labels is not None:
+        if len(labels) != n_logs:
+            raise ValueError(
+                f"Expected {n_logs} labels but got {len(labels)}."
+            )
+        file_labels: List[str] = list(labels)
+    else:
+        file_labels = [p.stem for p in log_paths]
 
-    # Handle both new wrapper format {"outputs": [...], "model_info": ...} and legacy flat list.
-    if isinstance(entries, dict) and "outputs" in entries:
-        entries = entries["outputs"]
+    # ---- load all log data ----
+    all_entries: List[List[Dict[str, Any]]] = []
+    for log_file in log_paths:
+        with open(log_file) as f:
+            entries = json.load(f)
+        if not entries:
+            raise ValueError(f"Log file contains no data: {log_file}")
+        # Handle both new wrapper format {"outputs": [...], "model_info": ...} and legacy flat list.
+        if isinstance(entries, dict) and "outputs" in entries:
+            entries = entries["outputs"]
+        all_entries.append(entries)
 
-    n_ticks = len(entries)
+    n_ticks = len(all_entries[0])
 
-    # ---- normalize plot spec into (type, attrs_dict, axis_key, label_style) ----
-    normalized: List[
-        Tuple[str, PlotType, Dict[str, Any], str | None, dict[str, Any] | None]
-    ] = []  # name, type, attrs, axis, label_style
+    # ---- expand plot_spec into (name, type, attrs, axis_key, label_style, log_idx) ----
+    expanded_specs: List[Tuple[str, PlotType, Dict[str, Any], str | None, dict[str, Any] | None, int]] = []
+
     for name in plot_spec:
         value = plot_spec[name]
-        if isinstance(value, tuple):
-            ptype = value[0]
-            if ptype not in ("bar", "line", "area"):
-                raise ValueError(f"Invalid plot type '{ptype}' for variable '{name}'.")
+        is_multi = isinstance(value, list) and n_logs > 1
 
-            attrs: Dict[str, Any] = {}
-            if len(value) >= 2:
-                color_arg = value[1]
-                if isinstance(color_arg, dict):
-                    # Already a kwarg dict — pass through directly
-                    attrs.update(color_arg)
-                else:
-                    # Simple color string
-                    attrs["color"] = color_arg
-
-            if len(value) >= 3 and ptype == "line":
-                attrs["linestyle"] = value[2]
-        elif isinstance(value, dict):
-            ptype = value.get("type", "line")
-            if ptype not in ("bar", "line", "area"):
-                raise ValueError(f"Invalid plot type '{ptype}' for variable '{name}'.")
-            attrs = dict(value)  # shallow copy
+        if is_multi:
+            if len(value) != n_logs:
+                raise ValueError(
+                    f"Variable '{name}': expected {n_logs} entries "
+                    f"(one per log file) but got {len(value)}."
+                )
+            for log_idx, entry in enumerate(value):
+                ptype, attrs, axis_key, label_style = _normalize_single_entry(name, entry)
+                expanded_specs.append((name, ptype, attrs, axis_key, label_style, log_idx))
         else:
-            raise ValueError(
-                f"Invalid spec for variable '{name}': expected tuple or dict, got {type(value).__name__}"
-            )
-
-        # Resolve label (defaults to variable name) and optional labelstyle
-        if "label" not in attrs:
-            attrs["label"] = name
-        ls = attrs.pop("labelstyle", None)
-        label_style: dict[str, Any] | None = None
-        if ls is not None:
-            label_style = _resolve_labelstyle(ls)
-
-        axis_key = attrs.pop("axis", None)
-        normalized.append((name, ptype, attrs, axis_key, label_style))
+            # Single entry with multiple logs — only from first log.
+            if n_logs > 1:
+                base_type, base_attrs, base_axis, _ = _normalize_single_entry(name, value)
+                expanded_specs.append((name, base_type, base_attrs, base_axis, None, 0))
+                continue
+            # One log — auto-suffix the label.
+            base_type, base_attrs, base_axis, _ = _normalize_single_entry(name, value)
+            base_attrs["label"] = base_attrs.get("label", name) + f" ({file_labels[0]})"
+            expanded_specs.append((name, base_type, base_attrs, base_axis, None, 0))
 
     # ---- build figure with potentially multiple y-axes ----
-    num_bars = sum(1 for _, t, *_ in normalized if t == "bar")
+    num_bars = sum(1 for _, t, *_ in expanded_specs if t == "bar")
     bar_width = 0.5
 
-    has_secondary = any(_[3] is not None for _ in normalized)
+    has_secondary = any(_[3] is not None for _ in expanded_specs)
     fig_height = min(max(6, n_ticks / 4), 10)
     fig_width = min(max(12, n_ticks / 4), 20)
 
@@ -195,7 +272,7 @@ def log_to_graph(
         axes_by_key: Dict[str | None, plt.Axes] = {None: ax_primary}
         seen_keys: set[str | None] = {None}
 
-        for name, ptype, attrs, axis_key, _label_style in normalized:
+        for name, ptype, attrs, axis_key, _label_style, _log_idx in expanded_specs:
             if axis_key is not None and axis_key not in seen_keys:
                 ax_new = ax_primary.twinx()
                 if right_ylabel:
@@ -210,21 +287,25 @@ def log_to_graph(
         ax_primary = fig.add_subplot(111)
         axes_by_key = {None: ax_primary}
 
-    # ---- collect data series ----
-    series_map: Dict[str, np.ndarray] = {}
-    for name, ptype, attrs, axis_key, _label_style in normalized:
-        series_map[name] = _extract_series(entries, name)
+    # ---- collect data series (per log + variable) ----
+    series_map: Dict[tuple[str, int], np.ndarray] = {}
+    for log_idx, entries in enumerate(all_entries):
+        for name in plot_spec:
+            key = (name, log_idx)
+            if key not in series_map:
+                series_map[key] = _extract_series(entries, name)
 
-    # ---- plot each variable ----
-    for name, ptype, attrs, axis_key, label_style in normalized:
+    # ---- plot each variable per log ----
+    for name, ptype, attrs, axis_key, label_style, log_idx in expanded_specs:
         ax = axes_by_key[axis_key]
-        x = np.arange(n_ticks)
-        y = series_map[name]
+        entries = all_entries[log_idx]
+        x = np.arange(len(entries))
+        y = series_map.get((name, log_idx), np.array([]))
+        if len(y) == 0:
+            continue
 
         if ptype == "bar":
             bar_attrs = {k: v for k, v in attrs.items()}
-            if num_bars > 1 and "width" not in bar_attrs:
-                bar_attrs["width"] = bar_width / num_bars
             ax.bar(x, y, **bar_attrs)
         elif ptype == "line":
             line_attrs = {k: v for k, v in attrs.items()}
@@ -253,9 +334,7 @@ def log_to_graph(
     ordered_labels_text: list[str] = []
     ordered_styles: list[dict[str, Any] | None] = []
 
-    for name, ptype, attrs, axis_key, label_style in normalized:
-        if name not in series_map:
-            continue
+    for name, ptype, attrs, axis_key, label_style, _log_idx in expanded_specs:
         h_list, l_list = axes_by_key[axis_key].get_legend_handles_labels()
         legend_label = attrs.get("label", name)
         if legend_label in l_list:
@@ -361,7 +440,7 @@ def plot_timings(
         if len(ticks) == 0:
             raise ValueError(f"No ticktime values found in {p}.")
         ticks_per_file.append(ticks)
-        labels.append(entry[2] if len(entry) > 2 else p.stem)
+        labels.append(entry[1] if len(entry) > 1 else p.stem)
     fig, ax = plt.subplots(figsize=(10, 6))
 
     n_files = len(ticks_per_file)
