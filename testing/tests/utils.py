@@ -1,6 +1,7 @@
 import ast
 import json
 import os
+import subprocess
 import random
 import re
 import string
@@ -231,7 +232,14 @@ def get_model_info(model_path: Path) -> dict | None:
     """
     json_path = model_path.with_suffix(".json")
     if not json_path.exists():
-        return None
+        # In langium mode the JSON is prefixed with "langium_"
+        langium_path = model_path.parent / (
+            "langium_" + model_path.stem + ".json"
+        )
+        if langium_path.exists():
+            json_path = langium_path
+        else:
+            return None
 
     try:
         with open(json_path) as f:
@@ -269,33 +277,104 @@ def get_model_info(model_path: Path) -> dict | None:
         input_vars += sum(1 for v in chart_vars if v.get("isInput"))
         output_vars += sum(1 for v in chart_vars if v.get("isOutput"))
 
-    # Track unique referenced subchart files (from "reference" keys on states)
-    def _find_references(obj):
-        """Recursively find all state/reference dicts in the tree."""
-        refs = []
+    # Derive the project root (parent of this utils.py's package).
+    _utils_root = Path(__file__).resolve().parent.parent.parent  # testing/tests/ -> testing/ -> sccharts-interpreter/
+
+    # Compile an .sctx file to langium JSON if no compiled JSON exists.
+    def _compile_to_langium(sctx_path: Path) -> Path | None:
+        """Compile a single .sctx file using npm convert-sctx and return the json path."""
+        name = "langium_" + sctx_path.stem + ".json"
+        out_path = sctx_path.parent / name
+        if out_path.exists():
+            return out_path
+        result = subprocess.run(
+            [
+                "npm",
+                "run",
+                "convert-sctx",
+                str(sctx_path),
+                str(out_path),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=str(_utils_root),
+        )
+        if result.returncode != 0:
+            return None
+        return out_path
+
+    # Collect all reachable reference targetFiles transitively.
+    def _collect_target_files(obj):
+        """Recursively extract 'reference.targetFile' paths from a chart tree."""
+        refs: list[str] = []
         if isinstance(obj, dict):
-            if "reference" in obj:
-                ref_obj = obj["reference"]
-                if isinstance(ref_obj, dict):
-                    if "targetFile" in ref_obj:
-                        refs.append(ref_obj["targetFile"])
+            ref = obj.get("reference")
+            if ref and isinstance(ref, dict) and "targetFile" in ref:
+                refs.append(ref["targetFile"])
             for v in obj.values():
-                refs.extend(_find_references(v))
+                refs.extend(_collect_target_files(v))
         elif isinstance(obj, list):
             for item in obj:
-                refs.extend(_find_references(item))
+                refs.extend(_collect_target_files(item))
         return refs
 
-    all_refs = []
-    for chart in charts:
-        all_refs.extend(_find_references(chart))
-    unique_ref_files = set(all_refs)
+    # Start from the primary charts and follow references recursively.
+    all_refs = _collect_target_files(charts)
+    loaded_files: set[str] = set()
+    ref_state_count = 0
+    ref_transition_count = 0
 
-    # Reference charts may appear either as multiple top-level chart objects
-    # (inlined subcharts) or as states with "reference" keys that point elsewhere
-    # but have no targetFile in the current JSON.  We need to detect both cases.
-    has_embedded_refs = len(charts) > 1
+    def follow_refs(refs: list[str]) -> None:
+        nonlocal ref_state_count, ref_transition_count
+        for ref_file in refs:
+            # Strip 'file:' prefix and resolve path
+            raw_path = ref_file.replace("file:", "")
+            json_path = Path(raw_path)
 
+            # Reference targetFiles point to .sctx files; load the compiled JSON.
+            if json_path.suffix == ".sctx":
+                json_path = json_path.with_suffix(".json")
+
+            # Check for langium_ prefix variant (same as main model lookup).
+            if not json_path.exists():
+                langium_path = json_path.parent / ("langium_" + json_path.stem + ".json")
+                if langium_path.exists():
+                    json_path = langium_path
+                else:
+                    # No compiled JSON; try compiling the .sctx source on-the-fly.
+                    sctx_for_ref = Path(raw_path)
+                    if sctx_for_ref.suffix == ".json":
+                        sctx_for_ref = sctx_for_ref.with_suffix(".sctx")
+                    compiled = _compile_to_langium(sctx_for_ref)
+                    if compiled is None:
+                        continue
+                    json_path = compiled
+
+            if raw_path in loaded_files:
+                continue
+            loaded_files.add(raw_path)
+
+            try:
+                with open(json_path) as rf:
+                    ref_charts = json.load(rf)
+                for rc in ref_charts:
+                    rs, rt = 0, 0
+                    for r in rc.get("regions", []):
+                        s2, t2 = _count_states_and_transitions(r)
+                        rs += s2
+                        rt += t2
+                    ref_state_count += rs
+                    ref_transition_count += rt
+                # Follow nested references inside this loaded chart.
+                follow_refs(_collect_target_files(ref_charts))
+            except (FileNotFoundError, json.JSONDecodeError, ValueError):
+                pass
+
+    follow_refs(all_refs)
+
+    # Detect whether the model uses reference charts: loaded external files,
+    # multiple top-level chart objects (embedded subcharts), or link-only refs
+    # (states with a "reference" key but no targetFile).
     def _has_any_reference(obj):
         """Return True if any dict node has a non-empty 'reference' key."""
         if isinstance(obj, dict):
@@ -311,38 +390,20 @@ def get_model_info(model_path: Path) -> dict | None:
                     return True
         return False
 
+    has_embedded_refs = len(charts) > 1
     has_link_refs = any(_has_any_reference(chart) for chart in charts)
-    uses_reference_charts = has_embedded_refs or has_link_refs
-
-    # Count total referenced states (from subchart files)
-    ref_state_count = 0
-    if uses_reference_charts:
-        for ref_file in unique_ref_files:
-            try:
-                # The reference file is a path; load its compiled json to count states
-                ref_json_path = Path(ref_file.replace("file:", ""))
-                if ref_json_path.exists():
-                    with open(ref_json_path) as rf:
-                        ref_charts = json.load(rf)
-                    for rc in ref_charts:
-                        rs, rt = 0, 0
-                        for r in rc.get("regions", []):
-                            s2, t2 = _count_states_and_transitions(r)
-                            rs += s2
-                            rt += t2
-                        ref_state_count += rs
-            except (FileNotFoundError, json.JSONDecodeError, ValueError):
-                pass
+    uses_reference_charts = bool(loaded_files) or has_embedded_refs or has_link_refs
 
     return {
         "model_name": model_name,
-        "states": total_states,
-        "transitions": total_transitions,
+        "states": total_states + ref_state_count,
+        "transitions": total_transitions + ref_transition_count,
         "regions": total_regions,
         "variables": input_vars + output_vars,
         "input_variables": input_vars,
         "output_variables": output_vars,
         "uses_reference_charts": uses_reference_charts,
-        "referenced_chart_files": sorted(unique_ref_files),
+        "referenced_chart_files": sorted(loaded_files),
         "referenced_states": ref_state_count,
+        "referenced_transitions": ref_transition_count,
     }

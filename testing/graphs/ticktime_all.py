@@ -26,7 +26,7 @@ CATEGORIES: list[tuple[str, Callable[[dict], bool]]] = [
     ("Transitions < 4", lambda mi: mi.get("transitions", 0) < 4),
     ("Variables >= 4", lambda mi: mi.get("variables", 0) >= 4),
     ("Variables < 4", lambda mi: mi.get("variables", 0) < 4),
-    ("Uses reference charts", lambda mi: mi.get("uses_reference_charts") is True),
+    # ("Uses reference charts", lambda mi: mi.get("uses_reference_charts") is True),
 ]
 
 # ── MAIN ───────────────────────────────────────────────────────────────

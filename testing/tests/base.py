@@ -66,7 +66,7 @@ def run_npm(
         [
             "npm",
             "run",
-            "cli" if not _profile_mode() else "cli-test-prof",
+            "cli",
             "--",
             str(model_path),
             f"{'-Wonly' if wonly else ''}",
@@ -285,11 +285,22 @@ class TestRunner:
     def _get_model_info(self) -> dict | None:
         """Lazily compute and cache model metadata."""
         if self._model_info is None:
-            # Compute on the original .sctx path (before suffix changes)
-            sctx_path = Path(self.model_path)
-            if not sctx_path.suffix in (".json", ".exe"):
+            sctx_path = self._original_model_path
+            if sctx_path.suffix != ".sctx":
                 sctx_path = sctx_path.with_suffix(".sctx")
-            self._model_info = get_model_info(sctx_path)
+
+            if _langium_mode() and not _cache_langium_mode():
+                # Temporarily compile a langium JSON for metadata extraction
+                json_path = sctx_path.parent / ("langium_" + sctx_path.stem + ".json")
+                if not json_path.exists():
+                    try:
+                        self.langium_compile_sctx_to_json(sctx_path, json_path)
+                    except RuntimeError:
+                        return None
+
+            info = get_model_info(sctx_path)
+            if info is not None:  # Only cache when we actually found data
+                self._model_info = info
         return self._model_info
 
     def run(self, inputs: list[dict[str, Any]]):
