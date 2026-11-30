@@ -65,6 +65,14 @@ def main() -> None:
         help="Profile the test execution",
     )
 
+    _ = parser.add_argument(
+        "--ktrace-config",
+        "-c",
+        action="append",
+        type=int,
+        help="Index of config group to use for ktrace tests (repeatable)",
+    )
+
     args, extra = parser.parse_known_args()
 
     if args.reset_exe:
@@ -79,6 +87,8 @@ def main() -> None:
         os.environ["NO_KTRACES"] = "1"
     if args.reset_prepass:
         os.environ["FORCE_RESET_PREPASS"] = "1"
+    if args.ktrace_config is not None:
+        os.environ["KTRACE_CONFIG"] = ",".join(str(i) for i in args.ktrace_config)
     if args.profile:
         os.environ["PROFILE"] = "1"
 

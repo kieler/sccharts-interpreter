@@ -27,10 +27,17 @@ def pytest_generate_tests(metafunc):
         model_trace = []
         ids = []
     else:
+        # Apply --ktrace-config filter if set
+        selected_indices_str = os.environ.get("KTRACE_CONFIG")
+        if selected_indices_str is not None:
+            filtered_config = [config[i] for i in map(int, selected_indices_str.split(","))]
+        else:
+            filtered_config = config
+
         model_trace = []
         ids = []
 
-        for config_group in config:
+        for config_group in filtered_config:
             traces_in_path = []
             model_path = Path(config_group["model_path"])
 
