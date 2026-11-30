@@ -73,6 +73,12 @@ def main() -> None:
         help="Index of config group to use for ktrace tests (repeatable)",
     )
 
+    _ = parser.add_argument(
+        "--kico-mode",
+        action="store_true",
+        help="Compare KiCo compiled output against ktrace files (Just an overview, there are model which fail because the outputs are parsed wrong.)",
+    )
+
     args, extra = parser.parse_known_args()
 
     if args.reset_exe:
@@ -91,6 +97,8 @@ def main() -> None:
         os.environ["KTRACE_CONFIG"] = ",".join(str(i) for i in args.ktrace_config)
     if args.profile:
         os.environ["PROFILE"] = "1"
+    if args.kico_mode:
+        os.environ["KICO_MODE_ONLY"] = "1"
 
     tests_dir = Path(__file__).parent / "tests"
 
