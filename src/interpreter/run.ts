@@ -4,7 +4,7 @@ import { parseAction, parseExpression } from "./actionParser.js";
 import { parseGuard } from "./guardParser.js";
 import { Context, StateGraph, StateNode, TransitionEdge } from "./types.js";
 import { Action } from "../schema/types.js";
-import { assignInputVariables } from "./utils.js";
+import { assignInputVariables, getNumberOfActiveStates } from "./utils.js";
 import {
   getVariable,
   setPreVariables,
@@ -242,7 +242,10 @@ export function tick(
       terminated: false,
       variables: {},
       messages: [],
-      telemetry: { ticktime: performance.now() - startTime },
+      telemetry: {
+        ticktime: performance.now() - startTime,
+        activeStates: 0,
+      },
     };
 
   setPreVariables(context);
@@ -282,6 +285,9 @@ export function tick(
     terminated: context.graph.terminated,
     variables: returnVars,
     messages: messages,
-    telemetry: { ticktime: ticktime },
+    telemetry: {
+      ticktime: ticktime,
+      activeStates: getNumberOfActiveStates(context),
+    },
   };
 }

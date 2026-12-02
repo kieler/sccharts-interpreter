@@ -4,8 +4,6 @@ the interpreter. This test is only to make sure it runs and to
 benchmark the performance, as it is not schedulable by KiCo
 """
 
-import random
-
 from tests.base import TestRunner
 from tests.utils import create_custom_log
 
@@ -58,7 +56,6 @@ def test_steam_boiler():
 
     runnerExp = TestRunner(
         "../../models-private/sccharts/grille/SteamBoilerDF/expanded_and_manual_Plant",
-        no_log=True,
     )
     resultsExp = runnerExp.run(inputs)
     create_custom_log(resultsExp, "steam_boiler_exp")

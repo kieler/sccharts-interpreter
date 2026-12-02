@@ -13,16 +13,22 @@ from pathlib import Path
 
 import numpy as np
 
-# Reuse the helper that unwraps log format and pulls telemetry.ticktime values
-from log2graph import extract_ticktimes
+# Reuse the helpers that unwrap log format and pull telemetry values
+from log2graph import extract_active_states, extract_ticktimes
 from matplotlib import pyplot as plt
+from scipy.stats import pearsonr
+from scipy.stats import t as t_dist
 
 # Outlier thresholds — None means no limit on that dimension.
 # A model is excluded from filtered plots if it exceeds ANY threshold.
-OUTLIER_MAX_TICKTIME: float | None = 15.0
-OUTLIER_MAX_STATES: int | None = 50
+OUTLIER_MAX_TICKTIME: float | None = 25.0
+OUTLIER_MAX_STATES: int | None = 100
 OUTLIER_MAX_TRANSITIONS: int | None = None
 OUTLIER_MAX_VARIABLES: int | None = None
+OUTLIER_MAX_ACTIVESTATES: int | None = None
+
+# Explicitly exclude models from KiCo active states scatter plots
+KI_CO_EXCLUDED_MODELS: set[str] = {"Plant", "Controller_Test"}
 
 
 def load_interpreter_logs(log_dir: str) -> list[dict]:
@@ -55,12 +61,61 @@ def load_interpreter_logs(log_dir: str) -> list[dict]:
     return results
 
 
+def _corr_with_p(x: np.ndarray, y: np.ndarray) -> tuple[float | float, float | float]:
+    """Compute Pearson r and its two-tailed p-value.
+
+    Returns (r, p) — both are NaN when < 2 valid points or data is constant.
+    """
+    if len(x) < 2 or len(y) < 2:
+        return float("nan"), float("nan")
+    r, p = pearsonr(x, y)
+    # scipy can return r=1 with NaN p when variance is zero in one dimension
+    if np.isnan(p):
+        return r, float("nan")
+    return float(r), float(p)
+
+
+def _significance_stars(p: float | None) -> str:
+    """Return significance stars for a p-value."""
+    if p is None or np.isnan(p):
+        return "ns"
+    if p < 0.001:
+        return "***"
+    if p < 0.01:
+        return "**"
+    if p < 0.05:
+        return "*"
+    return "ns"
+
+
+def _confidence_interval(
+    x: np.ndarray, y: np.ndarray, conf: float = 0.95
+) -> tuple[float | float, float | float]:
+    """Compute confidence interval for Pearson correlation via Fisher z-transform.
+
+    Returns (ci_low, ci_high) — both NaN when < 3 valid points or data is constant.
+    """
+    if len(x) < 3 or len(y) < 3:
+        return float("nan"), float("nan")
+    r, _ = pearsonr(x, y)
+    if np.isnan(r):
+        return r, float("nan")
+    # Fisher z-transform
+    z = np.arctanh(r)
+    se = 1.0 / np.sqrt(len(x) - 3)
+    z_crit = t_dist.ppf((1 + conf) / 2, df=len(x) - 2)
+    ci_low = np.tanh(z - z_crit * se)
+    ci_high = np.tanh(z + z_crit * se)
+    return float(ci_low), float(ci_high)
+
+
 def filter_models(
     models: list[dict],
     max_ticktime: float | None,
     max_states: int | None,
     max_transitions: int | None,
     max_variables: int | None,
+    max_active_states: int | None = None,
 ) -> tuple[np.ndarray, list[tuple[str, str]]]:
     """Return (boolean_mask, [(filename, reason), ...]) for models to exclude."""
     mask = np.ones(len(models), dtype=bool)
@@ -76,6 +131,14 @@ def filter_models(
             reasons.append(f"transitions={m['transitions']} > {max_transitions}")
         if max_variables is not None and m["variables"] > max_variables:
             reasons.append(f"variables={m['variables']} > {max_variables}")
+        if (
+            max_active_states is not None
+            and m.get("avg_activeStates") is not None
+            and m["avg_activeStates"] > max_active_states
+        ):
+            reasons.append(
+                f"active_states={m['avg_activeStates']:.1f} > {max_active_states}"
+            )
 
         if reasons:
             mask[i] = False
@@ -105,7 +168,8 @@ def make_scatter_plot(
 
     ax.scatter(plot_x, plot_y, s=40, alpha=0.7)
 
-    # Best-fit line & correlation (on full data for "all", inliers only for "filtered")
+    # Best-fit lines & correlation (on full data for "all", inliers only for "filtered")
+    r2_quad = float("nan")
     if len(plot_y) >= 2:
         slope, intercept = np.polyfit(plot_x, plot_y, 1)
         x_range = np.linspace(plot_x.min(), plot_x.max(), 2)
@@ -115,31 +179,100 @@ def make_scatter_plot(
             "r--",
             alpha=0.6,
             linewidth=1.5,
+            label="Linear fit",
         )
+
+        # Quadratic fit (degree 2)
+        if len(plot_y) >= 3:
+            coeffs = np.polyfit(plot_x, plot_y, 2)
+            p_quad = np.poly1d(coeffs)
+            x_range_q = np.linspace(plot_x.min(), plot_x.max(), 300)
+            ax.plot(
+                x_range_q,
+                p_quad(x_range_q),
+                "b:",
+                alpha=0.55,
+                linewidth=1.2,
+                label="Quadratic fit",
+            )
+
+            ss_tot = np.sum((plot_y - np.mean(plot_y)) ** 2)
+            ss_res = np.sum((plot_y - p_quad(plot_x)) ** 2)
+            r2_quad = (1 - ss_res / ss_tot) if ss_tot > 0 else float("nan")
     else:
         slope = intercept = float("nan")
 
     corr = (
         float(np.corrcoef(plot_x, plot_y)[0, 1]) if len(plot_y) >= 2 else float("nan")
     )
+    n_pts = len(plot_y)
 
     ax.set_xlabel(x_label)
     ax.set_ylabel("Average Ticktime (ms)")
     ax.set_title(f"Average Ticktime vs {x_label.title()} ({title_suffix})")
     ax.grid(True, axis="y", alpha=0.3)
 
-    # Correlation badge in the top-right corner
-    r_text = f"$r$ = {corr:.4f}" if not np.isnan(corr) else "N/A"
+    # Correlation badge in the top-right corner (r, sample size, confidence interval)
+    if not np.isnan(corr) and n_pts >= 2:
+        r_val, p_val = _corr_with_p(plot_x, plot_y)
+        ci_low, ci_high = _confidence_interval(plot_x, plot_y)
+        ci_text = (
+            (f"95% CI = [{ci_low:.3f}, {ci_high:.3f}]")
+            if not np.isnan(ci_low)
+            else "CI = N/A"
+        )
+        badge_lines = [
+            f"$r$ = {r_val:.4f}",
+            f"$n$ = {n_pts}\n{ci_text}",
+        ]
+    elif not np.isnan(corr):
+        badge_lines = [f"$r$ = {corr:.4f}", "N/A"]
+    else:
+        badge_lines = ["Correlation: N/A", "N/A"]
+
+    # Compute "without max-point" to show fragility
+    r_without_max = None
+    ci_low_negmax = ci_high_negmax = None
+    if n_pts >= 3 and not np.isnan(corr):
+        max_idx = np.argmax(plot_x)
+        alt_mask = np.ones(len(plot_x), dtype=bool)
+        alt_mask[max_idx] = False
+        x_alt = plot_x[alt_mask]
+        y_alt = plot_y[alt_mask]
+        if len(x_alt) >= 2:
+            r_alt, _ = _corr_with_p(x_alt, y_alt)
+            r_without_max = r_alt
+            ci_low_negmax, ci_high_negmax = _confidence_interval(x_alt, y_alt)
+
+    negmax_ci_text = ""
+    if r_without_max is not None and not np.isnan(ci_low_negmax):
+        negmax_ci_text = f"$r_{{\\neg \\max}}$ = {r_without_max:.4f} [95% CI = [{ci_low_negmax:.3f}, {ci_high_negmax:.3f}]]"
+    elif r_without_max is not None:
+        negmax_ci_text = f"$r_{{\\neg \\max}}$ = {r_without_max:.4f}"
+
+    # Quadratic fit R² (degree 2)
+    if n_pts >= 3 and not np.isnan(r2_quad):
+        badge_lines.append(f"Quadratic $R^2$ = {r2_quad:.4f}")
+
+    badge_lines.append(negmax_ci_text if negmax_ci_text else "—")
+
+    badge_text = "\n".join(badge_lines)
     ax.text(
         0.9,
         0.95,
-        r_text,
+        badge_text,
         transform=ax.transAxes,
-        fontsize=10,
+        fontsize=9,
         verticalalignment="top",
         horizontalalignment="right",
         bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.7),
     )
+
+    # Legend for fit lines (only if fits were drawn)
+    lines = [l for l in ax.get_lines() if l.get_label().startswith(("Linear fit", "Quadratic fit"))]
+    labels = [l.get_label() for l in lines]
+    if labels:
+        ax.legend(handles=lines, labels=labels, fontsize=8, loc="lower right")
 
     fig.tight_layout()
     if output_path:
@@ -147,6 +280,286 @@ def make_scatter_plot(
     plt.close(fig)
 
     return corr, slope
+
+
+def plot_per_tick_scatter(
+    log_path: str,
+    output_path: str = "",
+) -> tuple[float, float]:
+    """Scatter plot of each tick's activeStates vs ticktime for a single run.
+
+    Returns (correlation, slope) of the best-fit line, or (nan, nan) if < 2 points.
+    """
+    with open(log_path) as f:
+        data = json.load(f)
+
+    entries = data.get("outputs", data)
+    active_states = extract_active_states(entries)
+    ticktimes = extract_ticktimes(entries)
+
+    # Both arrays are guaranteed same length now; drop NaN rows
+    mask = ~np.isnan(active_states) & ~np.isnan(ticktimes)
+    x = active_states[mask]
+    y = ticktimes[mask]
+
+    if len(x) == 0:
+        print(f"  Warning: no valid data in {log_path}")
+        return float("nan"), float("nan")
+
+    fig, ax = plt.subplots(figsize=(8, 6), dpi=300)
+    ax.scatter(x, y, s=15, alpha=0.3, edgecolors="none")
+
+    if len(y) >= 2:
+        slope, intercept = np.polyfit(x, y, 1)
+        x_range = np.linspace(x.min(), x.max(), 2)
+        ax.plot(
+            x_range,
+            slope * x_range + intercept,
+            "r--",
+            alpha=0.6,
+            linewidth=1.5,
+            label="Linear fit",
+        )
+
+        # Quadratic fit (degree 2)
+        if len(y) >= 3:
+            ss_tot = np.sum((y - np.mean(y)) ** 2)
+            coeffs = np.polyfit(x, y, 2)
+            p_quad = np.poly1d(coeffs)
+            x_range_q = np.linspace(x.min(), x.max(), 300)
+            ax.plot(
+                x_range_q,
+                p_quad(x_range_q),
+                "b:",
+                alpha=0.55,
+                linewidth=1.2,
+                label="Quadratic fit",
+            )
+
+            ss_res = np.sum((y - p_quad(x)) ** 2)
+            r2_quad = (1 - ss_res / ss_tot) if ss_tot > 0 else float("nan")
+    else:
+        slope = intercept = float("nan")
+        r2_quad = float("nan")
+
+    corr = float(np.corrcoef(x, y)[0, 1]) if len(y) >= 2 else float("nan")
+
+    ax.set_xlabel("Active States")
+    ax.set_ylabel("Ticktime (ms)")
+    ax.set_title(f"Per-Tick Active States vs Ticktime ({Path(log_path).stem})")
+    ax.grid(True, alpha=0.3)
+
+    # Build badge text with R² values
+    n_pts = len(y)
+    r_text_lines: list[str] = []
+    if not np.isnan(corr):
+        r_text_lines.append(f"$r$ = {corr:.4f}")
+    else:
+        r_text_lines.append("Correlation: N/A")
+
+    # Quadratic fit R² (degree 2)
+    if n_pts >= 3 and not np.isnan(r2_quad):
+        r_text_lines.append(f"Quadratic $R^2$ = {r2_quad:.4f}")
+
+    r_text = "\n".join(r_text_lines)
+    ax.text(
+        0.95,
+        0.05,
+        r_text,
+        transform=ax.transAxes,
+        fontsize=10,
+        verticalalignment="bottom",
+        horizontalalignment="right",
+        bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.7),
+    )
+
+    # Legend for fit lines
+    lines = [l for l in ax.get_lines() if l.get_label().startswith(("Linear fit", "Quadratic fit"))]
+    labels = [l.get_label() for l in lines]
+    if labels:
+        ax.legend(handles=lines, labels=labels, fontsize=8, loc="lower right")
+
+    fig.tight_layout()
+    if output_path:
+        fig.savefig(output_path)
+    plt.close(fig)
+
+    return corr, slope
+
+
+def load_active_states_data(log_dir: str) -> tuple[list[dict], list[dict]]:
+    """Load all interpreter logs and return per-model summaries for v2/v3.
+
+    Returns two lists of model dicts:
+      - models_v2: with 'avg_activeStates' (x-axis for v2)
+      - models_v3: with 'max_activeStates' (x-axis for v3)
+    Both include 'avg_ticktime', 'states', 'transitions', 'variables'.
+    """
+    models_v2: list[dict] = []
+    models_v3: list[dict] = []
+
+    for fname in sorted(Path(log_dir).glob("*.json")):
+        with open(fname) as f:
+            data = json.load(f)
+
+        entries = data.get("outputs", data)
+        active_states = extract_active_states(entries)
+        ticktimes = extract_ticktimes(entries)
+
+        if len(ticktimes) == 0:
+            continue
+
+        model_info = data.get("model_info", {})
+
+        models_v2.append(
+            {
+                "filename": fname.stem,
+                "avg_ticktime": float(np.mean(ticktimes)),
+                "avg_activeStates": float(np.mean(active_states))
+                if len(active_states) > 0
+                else 0.0,
+                "states": int(model_info.get("states", 0)),
+                "transitions": int(model_info.get("transitions", 0)),
+                "variables": int(model_info.get("variables", 0)),
+            }
+        )
+
+        models_v3.append(
+            {
+                "filename": fname.stem,
+                "avg_ticktime": float(np.mean(ticktimes)),
+                "max_activeStates": float(np.max(active_states))
+                if len(active_states) > 0
+                else 0.0,
+                "states": int(model_info.get("states", 0)),
+                "transitions": int(model_info.get("transitions", 0)),
+                "variables": int(model_info.get("variables", 0)),
+            }
+        )
+
+    return models_v2, models_v3
+
+
+def load_kico_active_states_data(
+    interpreter_dir: str, kico_dir: str
+) -> tuple[list[dict], list[dict], list[str], list[tuple[str, str]], list[str]]:
+    """Load kico logs paired with interpreter logs for active states scatter plots.
+
+    For each kico log, finds the matching interpreter log (same stem).
+    Extracts ticktimes from the kico log and avg/max activeStates from
+    the interpreter log's per-tick telemetry.
+
+    Returns five items:
+      - models_kico_v2: with 'avg_activeStates' (x-axis)
+      - models_kico_v3: with 'max_activeStates' (x-axis)
+      - unpaired_files: filenames that exist in only one directory
+      - mismatched_models: paired files where model info differs significantly
+        (e.g. compiled vs. original — same name but different state structures)
+      - kico_excluded_names: stems explicitly listed in KI_CO_EXCLUDED_MODELS
+        (shown on 'all' plot, hidden from 'filtered' plot only)
+    Both models lists include 'kico_avg_ticktime', 'states', 'transitions', 'variables'.
+    """
+    kico_files = sorted(Path(kico_dir).glob("*.json"))
+
+    interp_by_name: dict[str, Path] = {}
+    for fname in Path(interpreter_dir).glob("*.json"):
+        interp_by_name[fname.stem] = fname
+
+    models_v2: list[dict] = []
+    models_v3: list[dict] = []
+    unpaired_files: list[str] = []
+    mismatched_models: list[tuple[str, str]] = []
+    kico_excluded_names: list[str] = []
+
+    for kico_fname in kico_files:
+        if kico_fname.stem in KI_CO_EXCLUDED_MODELS:
+            kico_excluded_names.append(kico_fname.stem)
+
+        interp_path = interp_by_name.get(kico_fname.stem)
+        if interp_path is None:
+            unpaired_files.append(f"{kico_fname.stem} (kico only)")
+            continue
+
+        with open(interp_path) as f:
+            interp_data = json.load(f)
+
+        with open(kico_fname) as f:
+            kico_data = json.load(f)
+
+        interp_model_info = interp_data.get("model_info", {})
+        kico_model_info = kico_data.get("model_info", {})
+
+        # Check for mismatched model structures (same name but fundamentally different)
+        interp_states = int(interp_model_info.get("states", 0))
+        interp_transitions = int(interp_model_info.get("transitions", 0))
+        kico_states = int(kico_model_info.get("states", 0))
+        kico_transitions = int(kico_model_info.get("transitions", 0))
+
+        mismatches: list[str] = []
+        if interp_states > 0 and kico_states > 0:
+            ratio_s = max(interp_states, kico_states) / min(interp_states, kico_states)
+            if ratio_s > 2 or (kico_states - interp_states) > 10:
+                mismatches.append(f"states: interp={interp_states}, kico={kico_states}")
+
+        if interp_transitions > 0 and kico_transitions > 0:
+            ratio_t = max(interp_transitions, kico_transitions) / min(
+                interp_transitions, kico_transitions
+            )
+            if ratio_t > 2 or (kico_transitions - interp_transitions) > 10:
+                mismatches.append(
+                    f"transitions: interp={interp_transitions}, kico={kico_transitions}"
+                )
+
+        if mismatches:
+            mismatched_models.append((kico_fname.stem, "; ".join(mismatches)))
+            continue
+
+        # Extract ticktimes from kico log
+        kico_entries = kico_data.get("outputs", kico_data)
+        kico_ticktimes = np.array(extract_ticktimes(kico_entries))
+        if len(kico_ticktimes) == 0:
+            unpaired_files.append(f"{kico_fname.stem} (no ticktime data in kico)")
+            continue
+
+        # Extract activeStates from interpreter log
+        interp_entries = interp_data.get("outputs", interp_data)
+        interp_active_states = np.array(extract_active_states(interp_entries))
+
+        tick_mean = float(np.mean(kico_ticktimes))
+        models_v2.append(
+            {
+                "filename": kico_fname.stem,
+                "avg_ticktime": tick_mean,
+                "kico_avg_ticktime": tick_mean,
+                "avg_activeStates": float(np.mean(interp_active_states))
+                if len(interp_active_states) > 0
+                else 0.0,
+                "states": interp_states,
+                "transitions": interp_transitions,
+                "variables": int(interp_model_info.get("variables", 0)),
+            }
+        )
+
+        models_v3.append(
+            {
+                "filename": kico_fname.stem,
+                "avg_ticktime": tick_mean,
+                "kico_avg_ticktime": tick_mean,
+                "max_activeStates": float(np.max(interp_active_states))
+                if len(interp_active_states) > 0
+                else 0.0,
+                "states": interp_states,
+                "transitions": interp_transitions,
+                "variables": int(interp_model_info.get("variables", 0)),
+            }
+        )
+
+    # Report files that exist only in interpreter (no kico counterpart)
+    for stem in sorted(interp_by_name):
+        if stem not in {f.stem for f in kico_files}:
+            unpaired_files.append(f"{stem} (interpreter only)")
+
+    return models_v2, models_v3, unpaired_files, mismatched_models, kico_excluded_names
 
 
 if __name__ == "__main__":
@@ -200,17 +613,30 @@ if __name__ == "__main__":
     corrs_all: dict[str, float] = {}
     for dim_key, x_label in dims:
         x_vals = np.array([m[dim_key] for m in models])
-        r = float(np.corrcoef(x_vals, y_vals)[0, 1])
-        corrs_all[dim_key] = r
-        print(f"  vs {x_label}: {r:.4f}")
+        r, p = _corr_with_p(x_vals, y_vals)
+        corrs_all[dim_key] = r if not np.isnan(r) else "N/A"
+        print(f"  vs {x_label}: r={r:.4f}, n={len(x_vals)}")
+        # without max-point
+        if len(x_vals) >= 3:
+            max_idx = np.argmax(x_vals)
+            x_alt = np.delete(x_vals, max_idx)
+            y_alt = np.delete(y_vals, max_idx)
+            r_alt, _ = _corr_with_p(x_alt, y_alt)
+            print(f"    (without max-point: r={r_alt:.4f})")
 
     print("\nCorrelation coefficients — FILTERED models:")
     for dim_key, x_label in dims:
         x_vals = np.array([m[dim_key] for m in models])
         x_filt = x_vals[outlier_mask_all]
         y_filt = y_vals[outlier_mask_all]
-        r = float(np.corrcoef(x_filt, y_filt)[0, 1])
-        print(f"  vs {x_label}: {r:.4f}")
+        r, p = _corr_with_p(x_filt, y_filt)
+        print(f"  vs {x_label}: r={r:.4f}, n={len(x_filt)}")
+        if len(x_filt) >= 3:
+            max_idx = np.argmax(x_filt)
+            x_alt = np.delete(x_filt, max_idx)
+            y_alt = np.delete(y_filt, max_idx)
+            r_alt, _ = _corr_with_p(x_alt, y_alt)
+            print(f"    (without max-point: r={r_alt:.4f})")
 
     # ---- Scatter plots (two-pass per dimension) ----
     for dim_key, x_label in dims:
@@ -249,3 +675,613 @@ if __name__ == "__main__":
             f"  ticktime_scatter_vs_{dim_key}_filtered.png"
             " (inlier-only — outliers excluded)"
         )
+
+    # ── Active States Scatter Plots (V2 & V3) ───────────────────────
+    print("\nActive States — Summary:")
+
+    models_v2, models_v3 = load_active_states_data(interpreter_dir)
+    if not models_v2:
+        print("  No active states data found in interpreter logs.")
+    else:
+        print(f"  Loaded {len(models_v2)} models with active states data.\n")
+
+        outlier_mask2, excluded2 = filter_models(
+            models_v2,
+            OUTLIER_MAX_TICKTIME,
+            OUTLIER_MAX_STATES,
+            OUTLIER_MAX_TRANSITIONS,
+            OUTLIER_MAX_VARIABLES,
+            OUTLIER_MAX_ACTIVESTATES,
+        )
+        if excluded2:
+            for fname, reasons in excluded2:
+                print(f"  Excluded {fname}: {reasons}")
+        else:
+            print("  No outliers detected.\n")
+
+        outlier_mask3, excluded3 = filter_models(
+            models_v3,
+            OUTLIER_MAX_TICKTIME,
+            OUTLIER_MAX_STATES,
+            OUTLIER_MAX_TRANSITIONS,
+            OUTLIER_MAX_VARIABLES,
+            OUTLIER_MAX_ACTIVESTATES,
+        )
+
+        # V2: avg activeStates vs avg ticktime
+        x_v2 = np.array([m["avg_activeStates"] for m in models_v2])
+        y_v2 = np.array([m["avg_ticktime"] for m in models_v2])
+
+        print("V2 — Average Active States / Average Ticktime:")
+        if len(models_v2) >= 2:
+            r_all, p_all = _corr_with_p(x_v2, y_v2)
+            print(f"  Correlation (all): r={r_all:.4f}, n={len(x_v2)}")
+            if len(x_v2) >= 3:
+                max_idx = np.argmax(x_v2)
+                x_alt = np.delete(x_v2, max_idx)
+                y_alt = np.delete(y_v2, max_idx)
+                r_alt, _ = _corr_with_p(x_alt, y_alt)
+                print(f"    (without max-point: r={r_alt:.4f})")
+
+            x_filt = x_v2[outlier_mask2]
+            y_filt = y_v2[outlier_mask2]
+            r_filt, p_filt = (
+                _corr_with_p(x_filt, y_filt)
+                if len(x_filt) >= 2
+                else (float("nan"), None)
+            )
+            print(f"  Correlation (filtered): r={r_filt:.4f}, n={len(x_filt)}")
+            if len(x_filt) >= 3:
+                max_idx = np.argmax(x_filt)
+                x_alt = np.delete(x_filt, max_idx)
+                y_alt = np.delete(y_filt, max_idx)
+                r_alt, _ = _corr_with_p(x_alt, y_alt)
+                print(f"    (without max-point: r={r_alt:.4f})")
+
+        make_scatter_plot(
+            models_v2,
+            x_v2,
+            y_v2,
+            "Average Active States",
+            title_suffix="all",
+            outlier_mask=None,
+            output_path=os.path.join(
+                script_dir, "ticktime_scatter_vs_avg_active_states_all.png"
+            ),
+        )
+        make_scatter_plot(
+            models_v2,
+            x_v2,
+            y_v2,
+            "Average Active States",
+            title_suffix="filtered",
+            outlier_mask=outlier_mask2,
+            output_path=os.path.join(
+                script_dir, "ticktime_scatter_vs_avg_active_states_filtered.png"
+            ),
+        )
+
+        # V3: max activeStates vs avg ticktime
+        x_v3 = np.array([m["max_activeStates"] for m in models_v3])
+        y_v3 = np.array([m["avg_ticktime"] for m in models_v3])
+
+        print("\nV3 — Max Active States / Average Ticktime:")
+        if len(models_v3) >= 2:
+            r_all, p_all = _corr_with_p(x_v3, y_v3)
+            print(f"  Correlation (all): r={r_all:.4f}, n={len(x_v3)}")
+            if len(x_v3) >= 3:
+                max_idx = np.argmax(x_v3)
+                x_alt = np.delete(x_v3, max_idx)
+                y_alt = np.delete(y_v3, max_idx)
+                r_alt, _ = _corr_with_p(x_alt, y_alt)
+                print(f"    (without max-point: r={r_alt:.4f})")
+
+            x_filt = x_v3[outlier_mask3]
+            y_filt = y_v3[outlier_mask3]
+            r_filt, p_filt = (
+                _corr_with_p(x_filt, y_filt)
+                if len(x_filt) >= 2
+                else (float("nan"), None)
+            )
+            print(f"  Correlation (filtered): r={r_filt:.4f}, n={len(x_filt)}")
+            if len(x_filt) >= 3:
+                max_idx = np.argmax(x_filt)
+                x_alt = np.delete(x_filt, max_idx)
+                y_alt = np.delete(y_filt, max_idx)
+                r_alt, _ = _corr_with_p(x_alt, y_alt)
+                print(f"    (without max-point: r={r_alt:.4f})")
+
+        make_scatter_plot(
+            models_v3,
+            x_v3,
+            y_v3,
+            "Max Active States",
+            title_suffix="all",
+            outlier_mask=None,
+            output_path=os.path.join(
+                script_dir, "ticktime_scatter_vs_max_active_states_all.png"
+            ),
+        )
+        make_scatter_plot(
+            models_v3,
+            x_v3,
+            y_v3,
+            "Max Active States",
+            title_suffix="filtered",
+            outlier_mask=outlier_mask3,
+            output_path=os.path.join(
+                script_dir, "ticktime_scatter_vs_max_active_states_filtered.png"
+            ),
+        )
+
+        print("\nSaved active states plots:")
+        print("  ticktime_scatter_vs_avg_active_states_all.png")
+        print("  ticktime_scatter_vs_avg_active_states_filtered.png")
+        print("  ticktime_scatter_vs_max_active_states_all.png")
+        print("  ticktime_scatter_vs_max_active_states_filtered.png")
+
+    # ── KiCo Active States Scatter Plots (avg & max from interpreter) ──
+    print("\nKiCo Active States — Summary:")
+
+    kico_dir = os.path.join(base_dir, "logs", "kico")
+    models_kico_v2, models_kico_v3, unpaired_files, mismatched_models, kico_excluded_names = (
+        load_kico_active_states_data(interpreter_dir, kico_dir)
+    )
+
+    excluded_reasons: list[str] = []
+    if unpaired_files:
+        for f in unpaired_files:
+            print(f"  Excluded (unpaired): {f}")
+        excluded_reasons.append(
+            f"{len(unpaired_files)} file(s) — only one directory has data"
+        )
+    if mismatched_models:
+        for stem, reason in mismatched_models:
+            print(f"  Excluded (mismatched model): {stem} — {reason}")
+        excluded_reasons.append(
+            f"{len(mismatched_models)} pair(s) — different model structures (compiled vs. original)"
+        )
+    if kico_excluded_names:
+        for name in kico_excluded_names:
+            print(f"  Hidden from filtered plot only: {name}")
+
+    if not models_kico_v2 and (unpaired_files or mismatched_models):
+        print("\n  No valid paired data for KiCo active states scatter plots.")
+        print("  Reason:", ", ".join(excluded_reasons))
+    elif not models_kico_v2:
+        print(
+            "  No paired interpreter/kico log data found in logs/interpreter + logs/kico."
+        )
+    else:
+        print(
+            f"  Loaded {len(models_kico_v2)} paired models with kico ticktime + interpreter active states.\n"
+        )
+
+        if excluded_reasons:
+            print(f"  Excluded from scatter plots: {'; '.join(excluded_reasons)}")
+            print()
+
+        outlier_mask_k2, excluded_k2 = filter_models(
+            models_kico_v2,
+            OUTLIER_MAX_TICKTIME,
+            OUTLIER_MAX_STATES,
+            OUTLIER_MAX_TRANSITIONS,
+            OUTLIER_MAX_VARIABLES,
+            OUTLIER_MAX_ACTIVESTATES,
+        )
+        if excluded_k2:
+            for fname, reasons in excluded_k2:
+                print(f"  Excluded {fname}: {reasons}")
+        else:
+            print("  No outliers detected.\n")
+
+        outlier_mask_k3, excluded_k3 = filter_models(
+            models_kico_v3,
+            OUTLIER_MAX_TICKTIME,
+            OUTLIER_MAX_STATES,
+            OUTLIER_MAX_TRANSITIONS,
+            OUTLIER_MAX_VARIABLES,
+            OUTLIER_MAX_ACTIVESTATES,
+        )
+
+        # Apply KI_CO_EXCLUDED_MODELS only to filtered plots (not 'all')
+        excluded_kico_set = set(KI_CO_EXCLUDED_MODELS)
+        filt_mask_k2 = outlier_mask_k2.copy() if excluded_kico_set else outlier_mask_k2
+        if excluded_kico_set:
+            for i, m in enumerate(models_kico_v2):
+                if m["filename"] in excluded_kico_set and filt_mask_k2[i]:
+                    filt_mask_k2[i] = False
+
+        filt_mask_k3 = outlier_mask_k3.copy() if excluded_kico_set else outlier_mask_k3
+        if excluded_kico_set:
+            for i, m in enumerate(models_kico_v3):
+                if m["filename"] in excluded_kico_set and filt_mask_k3[i]:
+                    filt_mask_k3[i] = False
+
+        # Kico V2: avg activeStates (from interpreter) vs kico avg ticktime
+        x_k2 = np.array([m["avg_activeStates"] for m in models_kico_v2])
+        y_k2 = np.array([m["kico_avg_ticktime"] for m in models_kico_v2])
+
+        print("KiCo V2 — Average Active States (interpreter) / KiCo Ticktime:")
+        if len(models_kico_v2) >= 2:
+            r_all, p_all = _corr_with_p(x_k2, y_k2)
+            print(f"  Correlation (all): r={r_all:.4f}, n={len(x_k2)}")
+            if len(x_k2) >= 3:
+                max_idx = np.argmax(x_k2)
+                x_alt = np.delete(x_k2, max_idx)
+                y_alt = np.delete(y_k2, max_idx)
+                r_alt, _ = _corr_with_p(x_alt, y_alt)
+                print(f"    (without max-point: r={r_alt:.4f})")
+
+            x_filt = x_k2[outlier_mask_k2]
+            y_filt = y_k2[outlier_mask_k2]
+            r_filt, p_filt = (
+                _corr_with_p(x_filt, y_filt)
+                if len(x_filt) >= 2
+                else (float("nan"), None)
+            )
+            print(f"  Correlation (filtered): r={r_filt:.4f}, n={len(x_filt)}")
+            if len(x_filt) >= 3:
+                max_idx = np.argmax(x_filt)
+                x_alt = np.delete(x_filt, max_idx)
+                y_alt = np.delete(y_filt, max_idx)
+                r_alt, _ = _corr_with_p(x_alt, y_alt)
+                print(f"    (without max-point: r={r_alt:.4f})")
+
+        make_scatter_plot(
+            models_kico_v2,
+            x_k2,
+            y_k2,
+            "Average Active States",
+            title_suffix="all (KiCo ticktime)",
+            outlier_mask=None,
+            output_path=os.path.join(
+                script_dir, "ticktime_scatter_vs_avg_active_states_all_kico.png"
+            ),
+        )
+        make_scatter_plot(
+            models_kico_v2,
+            x_k2,
+            y_k2,
+            "Average Active States",
+            title_suffix="filtered (KiCo ticktime)",
+            outlier_mask=filt_mask_k2,
+            output_path=os.path.join(
+                script_dir, "ticktime_scatter_vs_avg_active_states_filtered_kico.png"
+            ),
+        )
+
+        # Kico V3: max activeStates (from interpreter) vs kico avg ticktime
+        x_k3 = np.array([m["max_activeStates"] for m in models_kico_v3])
+        y_k3 = np.array([m["kico_avg_ticktime"] for m in models_kico_v3])
+
+        print("\nKiCo V3 — Max Active States (interpreter) / KiCo Ticktime:")
+        if len(models_kico_v3) >= 2:
+            r_all, p_all = _corr_with_p(x_k3, y_k3)
+            print(f"  Correlation (all): r={r_all:.4f}, n={len(x_k3)}")
+            if len(x_k3) >= 3:
+                max_idx = np.argmax(x_k3)
+                x_alt = np.delete(x_k3, max_idx)
+                y_alt = np.delete(y_k3, max_idx)
+                r_alt, _ = _corr_with_p(x_alt, y_alt)
+                print(f"    (without max-point: r={r_alt:.4f})")
+
+            x_filt = x_k3[filt_mask_k3]
+            y_filt = y_k3[filt_mask_k3]
+            r_filt, p_filt = (
+                _corr_with_p(x_filt, y_filt)
+                if len(x_filt) >= 2
+                else (float("nan"), None)
+            )
+            print(f"  Correlation (filtered): r={r_filt:.4f}, n={len(x_filt)}")
+            if len(x_filt) >= 3:
+                max_idx = np.argmax(x_filt)
+                x_alt = np.delete(x_filt, max_idx)
+                y_alt = np.delete(y_filt, max_idx)
+                r_alt, _ = _corr_with_p(x_alt, y_alt)
+                print(f"    (without max-point: r={r_alt:.4f})")
+
+        make_scatter_plot(
+            models_kico_v3,
+            x_k3,
+            y_k3,
+            "Max Active States",
+            title_suffix="all (KiCo ticktime)",
+            outlier_mask=None,
+            output_path=os.path.join(
+                script_dir, "ticktime_scatter_vs_max_active_states_all_kico.png"
+            ),
+        )
+        make_scatter_plot(
+            models_kico_v3,
+            x_k3,
+            y_k3,
+            "Max Active States",
+            title_suffix="filtered (KiCo ticktime)",
+            outlier_mask=filt_mask_k3,
+            output_path=os.path.join(
+                script_dir, "ticktime_scatter_vs_max_active_states_filtered_kico.png"
+            ),
+        )
+
+        print("\nSaved KiCo active states plots:")
+        print("  ticktime_scatter_vs_avg_active_states_all_kico.png")
+        print("  ticktime_scatter_vs_avg_active_states_filtered_kico.png")
+        print("  ticktime_scatter_vs_max_active_states_all_kico.png")
+        print("  ticktime_scatter_vs_max_active_states_filtered_kico.png")
+
+    # ── Per-Tick Scatter (across all logs) ───────────────────────────
+    log_dirs = [
+        os.path.join(base_dir, "logs", "custom"),
+        os.path.join(base_dir, "logs", "interpreter"),
+    ]
+
+    xs_all: list[float] = []
+    ys_all: list[float] = []
+    xs_filt: list[float] = []
+    ys_filt: list[float] = []
+    files_with_active: list[str] = []
+    total_dropped: int = 0
+
+    for log_dir in log_dirs:
+        if not os.path.isdir(log_dir):
+            continue
+        for fname in sorted(Path(log_dir).glob("*.json")):
+            with open(fname) as f:
+                data = json.load(f)
+            entries = data.get("outputs", data)
+            active_states = extract_active_states(entries)
+            ticktimes = extract_ticktimes(entries)
+
+            # Ensure both arrays have the same length (extract_active_states pads to len(entries))
+            if len(active_states) != len(ticktimes):
+                continue
+
+            mask = ~np.isnan(active_states) & ~np.isnan(ticktimes)
+
+            # Apply outlier thresholds
+            if OUTLIER_MAX_TICKTIME is not None:
+                mask_filtered = mask & (ticktimes <= OUTLIER_MAX_TICKTIME)
+            else:
+                mask_filtered = np.copy(mask)
+            if OUTLIER_MAX_ACTIVESTATES is not None:
+                mask_filtered = mask_filtered & (
+                    active_states <= OUTLIER_MAX_ACTIVESTATES
+                )
+
+            x_all = active_states[mask]
+            y_all = ticktimes[mask]
+
+            x_filt = active_states[mask_filtered]
+            y_filt = ticktimes[mask_filtered]
+
+            xs_all.extend(x_all.tolist())
+            ys_all.extend(y_all.tolist())
+            xs_filt.extend(x_filt.tolist())
+            ys_filt.extend(y_filt.tolist())
+
+            n_dropped_in_file = int(np.sum(mask) - np.sum(mask_filtered))
+            total_dropped += n_dropped_in_file
+            if np.any(mask):
+                files_with_active.append(fname.stem)
+
+    # Plot ALL data
+    if len(xs_all) > 0:
+        xs_arr = np.array(xs_all, dtype=float)
+        ys_arr = np.array(ys_all, dtype=float)
+
+        fig, ax = plt.subplots(figsize=(12, 9), dpi=300)
+        ax.scatter(xs_arr, ys_arr, s=8, alpha=0.15, edgecolors="none")
+
+        if len(ys_arr) >= 2:
+            slope, intercept = np.polyfit(xs_arr, ys_arr, 1)
+            x_range = np.linspace(xs_arr.min(), xs_arr.max(), 2)
+            ax.plot(
+                x_range,
+                slope * x_range + intercept,
+                "r--",
+                alpha=0.6,
+                linewidth=1.5,
+                label="Linear fit",
+            )
+
+            # Quadratic fit (degree 2)
+            if len(ys_arr) >= 3:
+                ss_tot = np.sum((ys_arr - np.mean(ys_arr)) ** 2)
+                coeffs = np.polyfit(xs_arr, ys_arr, 2)
+                p_quad = np.poly1d(coeffs)
+                x_range_q = np.linspace(xs_arr.min(), xs_arr.max(), 300)
+                ax.plot(
+                    x_range_q,
+                    p_quad(x_range_q),
+                    "b:",
+                    alpha=0.55,
+                    linewidth=1.2,
+                    label="Quadratic fit",
+                )
+
+                ss_res = np.sum((ys_arr - p_quad(xs_arr)) ** 2)
+                r2_quad = (1 - ss_res / ss_tot) if ss_tot > 0 else float("nan")
+        else:
+            slope = intercept = float("nan")
+            r2_quad = float("nan")
+
+        corr = (
+            float(np.corrcoef(xs_arr, ys_arr)[0, 1])
+            if len(ys_arr) >= 2
+            else float("nan")
+        )
+        r_val, p_val = (
+            _corr_with_p(xs_arr, ys_arr) if len(ys_arr) >= 2 else (float("nan"), None)
+        )
+        ci_low, ci_high = _confidence_interval(xs_arr, ys_arr)
+        ci_text = (
+            (f"95% CI = [{ci_low:.3f}, {ci_high:.3f}]")
+            if not np.isnan(ci_low)
+            else "95% CI = N/A"
+        )
+
+        ax.set_xlabel("Active States")
+        ax.set_ylabel("Ticktime (ms)")
+        log_dir_names = " + ".join(
+            os.path.basename(d) for d in log_dirs if os.path.isdir(d)
+        )
+        ax.set_title(
+            f"Per-Tick Active States vs Ticktime (all logs, n={len(xs_arr):,})"
+        )
+        ax.grid(True, alpha=0.3)
+        ax.set_ylim(-2, 65)
+
+        r_text_lines = []
+        n_pts_all = len(ys_arr)
+        if not np.isnan(r_val):
+            r_text_lines.append(f"$r$ = {r_val:.4f}")
+            r_text_lines.append(ci_text)
+        else:
+            r_text_lines.append("Correlation: N/A")
+
+        # Quadratic fit R² (degree 2)
+        if n_pts_all >= 3 and not np.isnan(r2_quad):
+            r_text_lines.append(f"Quadratic $R^2$ = {r2_quad:.4f}")
+
+        r_text = "\n".join(r_text_lines)
+        ax.text(
+            0.95,
+            0.05,
+            r_text,
+            transform=ax.transAxes,
+            fontsize=12,
+            verticalalignment="bottom",
+            horizontalalignment="right",
+            bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.7),
+        )
+
+        # Legend for fit lines
+        fit_lines = [l for l in ax.get_lines() if l.get_label().startswith(("Linear fit", "Quadratic fit"))]
+        fit_labels = [l.get_label() for l in fit_lines]
+        if fit_labels:
+            ax.legend(handles=fit_lines, labels=fit_labels, fontsize=10, loc="lower right")
+
+        fig.tight_layout()
+        out_path = os.path.join(script_dir, "per_tick_active_states_all.png")
+        fig.savefig(out_path)
+        plt.close(fig)
+        print(f"\nPer-tick scatter (all logs): r={r_val:.4f}, n={len(xs_arr):,}")
+        print(f"  Saved to per_tick_active_states_all.png ({len(xs_arr):,} points)")
+
+    # Plot FILTERED data (only if any ticks were dropped and we have remaining data)
+    if total_dropped > 0 and len(xs_filt) > 0:
+        xs_f = np.array(xs_filt, dtype=float)
+        ys_f = np.array(ys_filt, dtype=float)
+
+        fig, ax = plt.subplots(figsize=(12, 9), dpi=300)
+        ax.scatter(xs_f, ys_f, s=8, alpha=0.15, edgecolors="none")
+
+        if len(ys_f) >= 2:
+            slope, intercept = np.polyfit(xs_f, ys_f, 1)
+            x_range = np.linspace(xs_f.min(), xs_f.max(), 2)
+            ax.plot(
+                x_range,
+                slope * x_range + intercept,
+                "r--",
+                alpha=0.6,
+                linewidth=1.5,
+                label="Linear fit",
+            )
+
+            # Quadratic fit (degree 2)
+            if len(ys_f) >= 3:
+                ss_tot_f = np.sum((ys_f - np.mean(ys_f)) ** 2)
+                coeffs = np.polyfit(xs_f, ys_f, 2)
+                p_quad = np.poly1d(coeffs)
+                x_range_q = np.linspace(xs_f.min(), xs_f.max(), 300)
+                ax.plot(
+                    x_range_q,
+                    p_quad(x_range_q),
+                    "b:",
+                    alpha=0.55,
+                    linewidth=1.2,
+                    label="Quadratic fit",
+                )
+
+                ss_res = np.sum((ys_f - p_quad(xs_f)) ** 2)
+                r2_quad_f = (1 - ss_res / ss_tot_f) if ss_tot_f > 0 else float("nan")
+        else:
+            slope = intercept = float("nan")
+            r2_quad_f = float("nan")
+
+        corr_f = (
+            float(np.corrcoef(xs_f, ys_f)[0, 1]) if len(ys_f) >= 2 else float("nan")
+        )
+        r_val_f, p_val_f = (
+            _corr_with_p(xs_f, ys_f) if len(ys_f) >= 2 else (float("nan"), None)
+        )
+        ci_low_f, ci_high_f = _confidence_interval(xs_f, ys_f)
+        ci_text_f = (
+            (f"95% CI = [{ci_low_f:.3f}, {ci_high_f:.3f}]")
+            if not np.isnan(ci_low_f)
+            else "95% CI = N/A"
+        )
+
+        threshold_desc = (
+            ", ".join(
+                f"{name} <= {val}"
+                for name, val in [
+                    ("ticktime", OUTLIER_MAX_TICKTIME),
+                    ("active_states", OUTLIER_MAX_ACTIVESTATES),
+                ]
+                if val is not None
+            )
+            or "None"
+        )
+
+        ax.set_xlabel("Active States")
+        ax.set_ylabel("Ticktime (ms)")
+        ax.set_title(
+            f"Per-Tick Active States vs Ticktime ({len(xs_f):,} ticks)\n({threshold_desc})"
+        )
+        ax.set_ylim(-0.5, 5)
+        ax.grid(True, alpha=0.3)
+
+        r_text_lines = []
+        n_pts_f = len(ys_f)
+        if not np.isnan(r_val_f):
+            r_text_lines.append(f"$r$ = {r_val_f:.4f}")
+            r_text_lines.append(ci_text_f)
+        else:
+            r_text_lines.append("Correlation: N/A")
+
+        # Quadratic fit R² (degree 2)
+        if n_pts_f >= 3 and not np.isnan(r2_quad_f):
+            r_text_lines.append(f"Quadratic $R^2$ = {r2_quad_f:.4f}")
+
+        r_text = "\n".join(r_text_lines)
+        ax.text(
+            0.95,
+            0.05,
+            r_text,
+            transform=ax.transAxes,
+            fontsize=12,
+            verticalalignment="bottom",
+            horizontalalignment="right",
+            bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.7),
+        )
+
+        # Legend for fit lines
+        fit_lines = [l for l in ax.get_lines() if l.get_label().startswith(("Linear fit", "Quadratic fit"))]
+        fit_labels = [l.get_label() for l in fit_lines]
+        if fit_labels:
+            ax.legend(handles=fit_lines, labels=fit_labels, fontsize=10, loc="lower right")
+
+        fig.tight_layout()
+        out_path = os.path.join(script_dir, "per_tick_active_states_filtered.png")
+        fig.savefig(out_path)
+        plt.close(fig)
+        print(f"\nPer-tick scatter (filtered): r={r_val_f:.4f}, n={len(xs_f):,}")
+        print(
+            f"  Saved to per_tick_active_states_filtered.png ({len(xs_f):,} ticks, {total_dropped:,} outliers dropped)"
+        )
+    elif total_dropped == 0:
+        print("\nPer-tick scatter: no outlier thresholds set — filtering skipped.")
+    else:
+        print("\nPer-tick scatter (filtered): no data remaining after filtering.")

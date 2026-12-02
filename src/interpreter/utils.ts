@@ -187,3 +187,16 @@ export function getScope(graph: StateGraph): string {
 export function getVariableScope(node: StateNode): string {
   return getScope(node.graph) + node.id;
 }
+
+export function getNumberOfActiveStates(context: Context): number {
+  var count: number = 0;
+
+  for (const node of context.activeNodes) {
+    count++;
+    if (node.referencedContext) {
+      count += getNumberOfActiveStates(node.referencedContext);
+    }
+  }
+
+  return count;
+}

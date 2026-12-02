@@ -406,6 +406,35 @@ def extract_ticktimes(entries: list[dict[str, Any]]) -> np.ndarray:
     return np.array(values)
 
 
+def extract_active_states(entries: list[dict[str, Any]]) -> np.ndarray:
+    """Extract activeStates values from a single log file.
+
+    Args:
+        entries: Parsed JSON log entries (list of dicts) - will auto-unwrap
+            the {"outputs": [...], "model_info": ...} wrapper if present.
+
+    Returns:
+        numpy array of activeStates values (integers). Always the same length as
+        the number of log entries; missing values are NaN.
+    """
+    # Auto-unwrap new log format if a list was not passed directly.
+    if isinstance(entries, dict) and "outputs" in entries:
+        entries = entries["outputs"]
+
+    n = len(entries)
+    if n == 0:
+        return np.array([], dtype=float)
+
+    values = [np.nan] * n
+    for i, entry in enumerate(entries):
+        telemetry = entry.get("telemetry", entry)
+        val = telemetry.get("activeStates")
+        if val is not None:
+            values[i] = float(val)
+
+    return np.array(values)
+
+
 def plot_timings(
     log_configs: list[tuple[str | Path, str] | tuple[str | Path,]],
     output_path: str | Path = "timing_comparison.png",
