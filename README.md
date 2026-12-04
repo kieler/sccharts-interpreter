@@ -1,5 +1,7 @@
 # sccharts-interpreter
 
+![logo](docs/img/logo.png)
+
 ## disclaimers
 I put them here so they can't be missed.
 For some reason there is currently a bug that means generating langiuums files from the grammer only works with some versions of node.  
