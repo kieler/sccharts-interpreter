@@ -59,3 +59,27 @@ def test_steam_boiler():
     )
     resultsExp = runnerExp.run(inputs)
     create_custom_log(resultsExp, "steam_boiler_exp")
+
+    runnerExpKiCo = TestRunner(
+        "../../models-private/sccharts/grille/SteamBoilerDF/expanded_Plant",
+    )
+    resultsExpKiCo = runnerExpKiCo.generate_expected(
+        inputs,
+        [
+            "Mode",
+            "WaterLevel",
+            "SteamLevel",
+            "PowerUp",
+            "Second",
+            "M1",
+            "M2",
+            "N1",
+            "N2",
+            "Pump1Flow",
+            "Pump2Flow",
+            "Pump3Flow",
+            "Pump4Flow",
+            "#ticktime",
+        ],
+    )
+    create_custom_log(resultsExpKiCo, "steam_boiler_exp_kico")

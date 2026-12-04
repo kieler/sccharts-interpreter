@@ -6,6 +6,7 @@ if __name__ == "__main__":
             "./logs/custom/steam_boiler.json",
             "./logs/custom/steam_boiler_comp.json",
             "./logs/custom/steam_boiler_exp.json",
+            "./logs/custom/steam_boiler_exp_kico.json",
         ],
         {
             "WaterLevel": [
@@ -27,6 +28,14 @@ if __name__ == "__main__":
                         "color": "purple",
                         "linewidth": 3,
                         "label": "Compiler Expanded Interpreted Version",
+                    },
+                ),
+                (
+                    "line",
+                    {
+                        "color": "black",
+                        "linewidth": 1,
+                        "label": "Compiler Expanded Version",
                     },
                 ),
             ],

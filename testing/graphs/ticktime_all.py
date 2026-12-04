@@ -22,6 +22,10 @@ CATEGORIES: list[tuple[str, Callable[[dict], bool]]] = [
     ("All models", lambda mi: True),
     ("States >= 4", lambda mi: mi.get("states", 0) >= 4),
     ("States < 4", lambda mi: mi.get("states", 0) < 4),
+    (
+        "States > 25",
+        lambda mi: mi.get("states", 0) > 25,
+    ),  # Do we want this? It is a single model but it shows the trend of larger models being less slow
     ("Transitions >= 3", lambda mi: mi.get("transitions", 0) >= 3),
     ("Transitions < 3", lambda mi: mi.get("transitions", 0) < 3),
     ("Variables >= 4", lambda mi: mi.get("variables", 0) >= 4),
@@ -52,11 +56,11 @@ if __name__ == "__main__":
         with open(os.path.join(interpreter_dir, log)) as f:
             data_interp = json.load(f)
             interpreter_times = np.array(extract_ticktimes(data_interp))
+            model_info = data_interp.get("model_info", {})
 
         with open(os.path.join(compiler_dir, log)) as f:
             data_kico = json.load(f)
             kico_times = np.array(extract_ticktimes(data_kico))
-            model_info = data_kico.get("model_info", {})
 
         if len(interpreter_times) != len(kico_times):
             print(f"Log {log} has unequal log lengths")
