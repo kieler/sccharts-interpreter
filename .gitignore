@@ -15,4 +15,5 @@ testing/models/*.json
 testing/models/*.exe
 testing/prePassCache/*
 testing/logs/
+testing/graphs/*.png
 kieler-gen
