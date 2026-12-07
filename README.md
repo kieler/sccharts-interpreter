@@ -71,3 +71,6 @@ npm run test -- -h
 ## structure
 ### interpreter
 ![fig1](docs/img/structure_basic.png)
+
+## features
+![fig2](docs/img/features_annotated.png)

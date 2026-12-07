@@ -318,60 +318,6 @@ def get_model_info(model_path: Path) -> dict | None:
                 refs.extend(_collect_target_files(item))
         return refs
 
-    # Start from the primary charts and follow references recursively.
-    all_refs = _collect_target_files(charts)
-    loaded_files: set[str] = set()
-    ref_state_count = 0
-    ref_transition_count = 0
-
-    def follow_refs(refs: list[str]) -> None:
-        nonlocal ref_state_count, ref_transition_count
-        for ref_file in refs:
-            # Strip 'file:' prefix and resolve path
-            raw_path = ref_file.replace("file:", "")
-            json_path = Path(raw_path)
-
-            # Reference targetFiles point to .sctx files; load the compiled JSON.
-            if json_path.suffix == ".sctx":
-                json_path = json_path.with_suffix(".json")
-
-            # Check for langium_ prefix variant (same as main model lookup).
-            if not json_path.exists():
-                langium_path = json_path.parent / ("langium_" + json_path.stem + ".json")
-                if langium_path.exists():
-                    json_path = langium_path
-                else:
-                    # No compiled JSON; try compiling the .sctx source on-the-fly.
-                    sctx_for_ref = Path(raw_path)
-                    if sctx_for_ref.suffix == ".json":
-                        sctx_for_ref = sctx_for_ref.with_suffix(".sctx")
-                    compiled = _compile_to_langium(sctx_for_ref)
-                    if compiled is None:
-                        continue
-                    json_path = compiled
-
-            if raw_path in loaded_files:
-                continue
-            loaded_files.add(raw_path)
-
-            try:
-                with open(json_path) as rf:
-                    ref_charts = json.load(rf)
-                for rc in ref_charts:
-                    rs, rt = 0, 0
-                    for r in rc.get("regions", []):
-                        s2, t2 = _count_states_and_transitions(r)
-                        rs += s2
-                        rt += t2
-                    ref_state_count += rs
-                    ref_transition_count += rt
-                # Follow nested references inside this loaded chart.
-                follow_refs(_collect_target_files(ref_charts))
-            except (FileNotFoundError, json.JSONDecodeError, ValueError):
-                pass
-
-    follow_refs(all_refs)
-
     # Detect whether the model uses reference charts: loaded external files,
     # multiple top-level chart objects (embedded subcharts), or link-only refs
     # (states with a "reference" key but no targetFile).
@@ -392,7 +338,108 @@ def get_model_info(model_path: Path) -> dict | None:
 
     has_embedded_refs = len(charts) > 1
     has_link_refs = any(_has_any_reference(chart) for chart in charts)
-    uses_reference_charts = bool(loaded_files) or has_embedded_refs or has_link_refs
+
+    # ---- Collect reference information -----------------------------------------
+
+    # Collect all unique targetFile references with their occurrence count.
+    ref_occurrences: dict[str, int] = {}
+    for r in _collect_target_files(charts):
+        raw = r.replace("file:", "")
+        ref_occurrences[raw] = ref_occurrences.get(raw, 0) + 1
+
+    # Also collect unique referenced file paths (for the info output).
+    all_referenced_files: set[str] = set()
+    for r in _collect_target_files(charts):
+        raw = r.replace("file:", "")
+        all_referenced_files.add(raw)
+
+    # Build a set of files that are already present as top-level charts in this JSON.
+    # (i.e. embedded subcharts via import). We must avoid double-counting these.
+    embedded_stems: set[str] = set()
+    for chart in charts:
+        cid = chart.get("id", "")
+        if not cid:
+            continue
+        # The top-level chart id/name corresponds to an .sctx file stem.
+        embedded_stems.add(cid)
+
+    # ---- Count states from external reference files ----------------------------
+
+    def _count_states_for_file(raw_path: str, chain: set[str] | None = None) -> tuple[int, int]:
+        """Count states and transitions from a single external JSON file.
+
+        Uses *per-call* cycle detection (``chain``) for transitive nested refs,
+        but does NOT persist the visited-set globally so that each reference site
+        contributes its own copy of the referenced chart's states -- matching
+        runtime behaviour where every state-node with a ``reference`` gets its own
+        ``Context`` instance.
+        """
+        if chain is None:
+            chain = set()
+
+        json_path = Path(raw_path)
+        if json_path.suffix == ".sctx":
+            json_path = json_path.with_suffix(".json")
+        if not json_path.exists():
+            langium_path = json_path.parent / ("langium_" + json_path.stem + ".json")
+            if langium_path.exists():
+                json_path = langium_path
+            else:
+                sctx_for_ref = Path(raw_path)
+                if sctx_for_ref.suffix == ".json":
+                    sctx_for_ref = sctx_for_ref.with_suffix(".sctx")
+                compiled = _compile_to_langium(sctx_for_ref)
+                if compiled is None:
+                    return 0, 0
+                json_path = compiled
+
+        # Cycle detection for transitive refs within the same branch.
+        if raw_path in chain:
+            return 0, 0
+        chain = set(chain)   # copy so children get their own chain prefix
+        chain.add(raw_path)
+
+        try:
+            with open(json_path) as rf:
+                ref_charts = json.load(rf)
+        except (FileNotFoundError, json.JSONDecodeError, ValueError):
+            return 0, 0
+
+        total_s, total_t = 0, 0
+        for rc in ref_charts:
+            rs, rt = 0, 0
+            for r in rc.get("regions", []):
+                s2, t2 = _count_states_and_transitions(r)
+                rs += s2
+                rt += t2
+            total_s += rs
+            total_t += rt
+
+        # Recursively count transitive reference files.
+        nested_refs = _collect_target_files(ref_charts)
+        for nref in nested_refs:
+            nraw = nref.replace("file:", "")
+            ns, nt = _count_states_for_file(nraw, chain)
+            total_s += ns
+            total_t += nt
+
+        return total_s, total_t
+
+    ref_state_count = 0
+    ref_transition_count = 0
+
+    for raw_path, occ in ref_occurrences.items():
+        # Skip if this file is already counted as a top-level (embedded) chart.
+        stem = raw_path.rsplit("/", 1)[-1]
+        stem = stem.replace(".json", "").replace(".sctx", "")
+        if stem in embedded_stems:
+            continue
+
+        file_s, file_t = _count_states_for_file(raw_path)
+        ref_state_count += file_s * occ
+        ref_transition_count += file_t * occ
+
+    uses_reference_charts = bool(all_referenced_files) or has_embedded_refs or has_link_refs
 
     return {
         "model_name": model_name,
@@ -403,7 +450,7 @@ def get_model_info(model_path: Path) -> dict | None:
         "input_variables": input_vars,
         "output_variables": output_vars,
         "uses_reference_charts": uses_reference_charts,
-        "referenced_chart_files": sorted(loaded_files),
+        "referenced_chart_files": sorted(all_referenced_files),
         "referenced_states": ref_state_count,
         "referenced_transitions": ref_transition_count,
     }

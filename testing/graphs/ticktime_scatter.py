@@ -26,6 +26,8 @@ OUTLIER_MAX_STATES: int | None = 100
 OUTLIER_MAX_TRANSITIONS: int | None = None
 OUTLIER_MAX_VARIABLES: int | None = None
 OUTLIER_MAX_ACTIVESTATES: int | None = None
+SHOW_QUADRATIC_FIT: bool = True
+SHOW_LINEAR_FIT: bool = True
 
 # Explicitly exclude models from KiCo active states scatter plots
 KI_CO_EXCLUDED_MODELS: set[str] = {"Plant", "Controller_Test"}
@@ -155,6 +157,8 @@ def make_scatter_plot(
     title_suffix: str = "",
     outlier_mask: np.ndarray | None = None,
     output_path: str = "",
+    show_linear_fit: bool = SHOW_LINEAR_FIT,
+    show_quadratic_fit: bool = SHOW_QUADRATIC_FIT,
 ) -> tuple[float, float]:
     """Create and save a single scatter plot. Returns (correlation, slope)."""
     fig, ax = plt.subplots(figsize=(8, 6), dpi=300)
@@ -170,7 +174,8 @@ def make_scatter_plot(
 
     # Best-fit lines & correlation (on full data for "all", inliers only for "filtered")
     r2_quad = float("nan")
-    if len(plot_y) >= 2:
+    slope = intercept = float("nan")
+    if len(plot_y) >= 2 and show_linear_fit:
         slope, intercept = np.polyfit(plot_x, plot_y, 1)
         x_range = np.linspace(plot_x.min(), plot_x.max(), 2)
         ax.plot(
@@ -182,25 +187,22 @@ def make_scatter_plot(
             label="Linear fit",
         )
 
-        # Quadratic fit (degree 2)
-        if len(plot_y) >= 3:
-            coeffs = np.polyfit(plot_x, plot_y, 2)
-            p_quad = np.poly1d(coeffs)
-            x_range_q = np.linspace(plot_x.min(), plot_x.max(), 300)
-            ax.plot(
-                x_range_q,
-                p_quad(x_range_q),
-                "b:",
-                alpha=0.55,
-                linewidth=1.2,
-                label="Quadratic fit",
-            )
+    if show_quadratic_fit and len(plot_y) >= 3:
+        coeffs = np.polyfit(plot_x, plot_y, 2)
+        p_quad = np.poly1d(coeffs)
+        x_range_q = np.linspace(plot_x.min(), plot_x.max(), 300)
+        ax.plot(
+            x_range_q,
+            p_quad(x_range_q),
+            "b:",
+            alpha=0.55,
+            linewidth=1.2,
+            label="Quadratic fit",
+        )
 
-            ss_tot = np.sum((plot_y - np.mean(plot_y)) ** 2)
-            ss_res = np.sum((plot_y - p_quad(plot_x)) ** 2)
-            r2_quad = (1 - ss_res / ss_tot) if ss_tot > 0 else float("nan")
-    else:
-        slope = intercept = float("nan")
+        ss_tot = np.sum((plot_y - np.mean(plot_y)) ** 2)
+        ss_res = np.sum((plot_y - p_quad(plot_x)) ** 2)
+        r2_quad = (1 - ss_res / ss_tot) if ss_tot > 0 else float("nan")
 
     corr = (
         float(np.corrcoef(plot_x, plot_y)[0, 1]) if len(plot_y) >= 2 else float("nan")
@@ -222,18 +224,23 @@ def make_scatter_plot(
             else "CI = N/A"
         )
         badge_lines = [
-            f"$r$ = {r_val:.4f}",
-            f"$n$ = {n_pts}\n{ci_text}",
+            (f"$r$ = {r_val:.4f}\n" if show_linear_fit else ""),
+            f"$n$ = {n_pts}\n",
         ]
+        if show_linear_fit:
+            badge_lines.append(ci_text)
     elif not np.isnan(corr):
-        badge_lines = [f"$r$ = {corr:.4f}", "N/A"]
+        if show_linear_fit:
+            badge_lines = [f"$r$ = {corr:.4f}", "N/A"]
+        else:
+            badge_lines = ["$r$ = N/A", ""]
     else:
         badge_lines = ["Correlation: N/A", "N/A"]
 
     # Compute "without max-point" to show fragility
     r_without_max = None
     ci_low_negmax = ci_high_negmax = None
-    if n_pts >= 3 and not np.isnan(corr):
+    if show_linear_fit and n_pts >= 3 and not np.isnan(corr):
         max_idx = np.argmax(plot_x)
         alt_mask = np.ones(len(plot_x), dtype=bool)
         alt_mask[max_idx] = False
@@ -245,13 +252,13 @@ def make_scatter_plot(
             ci_low_negmax, ci_high_negmax = _confidence_interval(x_alt, y_alt)
 
     negmax_ci_text = ""
-    if r_without_max is not None and not np.isnan(ci_low_negmax):
+    if show_linear_fit and r_without_max is not None and not np.isnan(ci_low_negmax):
         negmax_ci_text = f"$r_{{\\neg \\max}}$ = {r_without_max:.4f} [95% CI = [{ci_low_negmax:.3f}, {ci_high_negmax:.3f}]]"
-    elif r_without_max is not None:
+    elif show_linear_fit and r_without_max is not None:
         negmax_ci_text = f"$r_{{\\neg \\max}}$ = {r_without_max:.4f}"
 
     # Quadratic fit R² (degree 2)
-    if n_pts >= 3 and not np.isnan(r2_quad):
+    if show_quadratic_fit and n_pts >= 3 and not np.isnan(r2_quad):
         badge_lines.append(f"Quadratic $R^2$ = {r2_quad:.4f}")
 
     badge_lines.append(negmax_ci_text if negmax_ci_text else "—")
@@ -269,9 +276,13 @@ def make_scatter_plot(
     )
 
     # Legend for fit lines (only if fits were drawn)
-    lines = [l for l in ax.get_lines() if l.get_label().startswith(("Linear fit", "Quadratic fit"))]
+    lines = [
+        l
+        for l in ax.get_lines()
+        if l.get_label().startswith(("Linear fit", "Quadratic fit"))
+    ]
     labels = [l.get_label() for l in lines]
-    if labels:
+    if len(lines) >= 1:
         ax.legend(handles=lines, labels=labels, fontsize=8, loc="lower right")
 
     fig.tight_layout()
@@ -285,6 +296,8 @@ def make_scatter_plot(
 def plot_per_tick_scatter(
     log_path: str,
     output_path: str = "",
+    show_linear_fit: bool = SHOW_LINEAR_FIT,
+    show_quadratic_fit: bool = SHOW_QUADRATIC_FIT,
 ) -> tuple[float, float]:
     """Scatter plot of each tick's activeStates vs ticktime for a single run.
 
@@ -310,19 +323,21 @@ def plot_per_tick_scatter(
     ax.scatter(x, y, s=15, alpha=0.3, edgecolors="none")
 
     if len(y) >= 2:
-        slope, intercept = np.polyfit(x, y, 1)
-        x_range = np.linspace(x.min(), x.max(), 2)
-        ax.plot(
-            x_range,
-            slope * x_range + intercept,
-            "r--",
-            alpha=0.6,
-            linewidth=1.5,
-            label="Linear fit",
-        )
+        slope = intercept = float("nan")
+        r2_quad = float("nan")
+        if show_linear_fit:
+            slope, intercept = np.polyfit(x, y, 1)
+            x_range = np.linspace(x.min(), x.max(), 2)
+            ax.plot(
+                x_range,
+                slope * x_range + intercept,
+                "r--",
+                alpha=0.6,
+                linewidth=1.5,
+                label="Linear fit",
+            )
 
-        # Quadratic fit (degree 2)
-        if len(y) >= 3:
+        if show_quadratic_fit and len(y) >= 3:
             ss_tot = np.sum((y - np.mean(y)) ** 2)
             coeffs = np.polyfit(x, y, 2)
             p_quad = np.poly1d(coeffs)
@@ -338,9 +353,6 @@ def plot_per_tick_scatter(
 
             ss_res = np.sum((y - p_quad(x)) ** 2)
             r2_quad = (1 - ss_res / ss_tot) if ss_tot > 0 else float("nan")
-    else:
-        slope = intercept = float("nan")
-        r2_quad = float("nan")
 
     corr = float(np.corrcoef(x, y)[0, 1]) if len(y) >= 2 else float("nan")
 
@@ -353,12 +365,15 @@ def plot_per_tick_scatter(
     n_pts = len(y)
     r_text_lines: list[str] = []
     if not np.isnan(corr):
-        r_text_lines.append(f"$r$ = {corr:.4f}")
+        if show_linear_fit:
+            r_text_lines.append(f"$r$ = {corr:.4f}")
+        else:
+            r_text_lines.append("$r$ = N/A")
     else:
         r_text_lines.append("Correlation: N/A")
 
     # Quadratic fit R² (degree 2)
-    if n_pts >= 3 and not np.isnan(r2_quad):
+    if show_quadratic_fit and n_pts >= 3 and not np.isnan(r2_quad):
         r_text_lines.append(f"Quadratic $R^2$ = {r2_quad:.4f}")
 
     r_text = "\n".join(r_text_lines)
@@ -374,9 +389,13 @@ def plot_per_tick_scatter(
     )
 
     # Legend for fit lines
-    lines = [l for l in ax.get_lines() if l.get_label().startswith(("Linear fit", "Quadratic fit"))]
+    lines = [
+        l
+        for l in ax.get_lines()
+        if l.get_label().startswith(("Linear fit", "Quadratic fit"))
+    ]
     labels = [l.get_label() for l in lines]
-    if labels:
+    if len(lines) >= 1:
         ax.legend(handles=lines, labels=labels, fontsize=8, loc="lower right")
 
     fig.tight_layout()
@@ -824,9 +843,13 @@ if __name__ == "__main__":
     print("\nKiCo Active States — Summary:")
 
     kico_dir = os.path.join(base_dir, "logs", "kico")
-    models_kico_v2, models_kico_v3, unpaired_files, mismatched_models, kico_excluded_names = (
-        load_kico_active_states_data(interpreter_dir, kico_dir)
-    )
+    (
+        models_kico_v2,
+        models_kico_v3,
+        unpaired_files,
+        mismatched_models,
+        kico_excluded_names,
+    ) = load_kico_active_states_data(interpreter_dir, kico_dir)
 
     excluded_reasons: list[str] = []
     if unpaired_files:
@@ -1074,19 +1097,22 @@ if __name__ == "__main__":
         ax.scatter(xs_arr, ys_arr, s=8, alpha=0.15, edgecolors="none")
 
         if len(ys_arr) >= 2:
-            slope, intercept = np.polyfit(xs_arr, ys_arr, 1)
-            x_range = np.linspace(xs_arr.min(), xs_arr.max(), 2)
-            ax.plot(
-                x_range,
-                slope * x_range + intercept,
-                "r--",
-                alpha=0.6,
-                linewidth=1.5,
-                label="Linear fit",
-            )
+            slope, intercept = float("nan"), float("nan")
+            r2_quad = float("nan")
+            if SHOW_LINEAR_FIT:
+                slope, intercept = np.polyfit(xs_arr, ys_arr, 1)
+                x_range = np.linspace(xs_arr.min(), xs_arr.max(), 2)
+                ax.plot(
+                    x_range,
+                    slope * x_range + intercept,
+                    "r--",
+                    alpha=0.6,
+                    linewidth=1.5,
+                    label="Linear fit",
+                )
 
             # Quadratic fit (degree 2)
-            if len(ys_arr) >= 3:
+            if SHOW_QUADRATIC_FIT and len(ys_arr) >= 3:
                 ss_tot = np.sum((ys_arr - np.mean(ys_arr)) ** 2)
                 coeffs = np.polyfit(xs_arr, ys_arr, 2)
                 p_quad = np.poly1d(coeffs)
@@ -1135,13 +1161,17 @@ if __name__ == "__main__":
         r_text_lines = []
         n_pts_all = len(ys_arr)
         if not np.isnan(r_val):
-            r_text_lines.append(f"$r$ = {r_val:.4f}")
-            r_text_lines.append(ci_text)
+            if SHOW_LINEAR_FIT:
+                r_text_lines.append(f"$r$ = {r_val:.4f}")
+            else:
+                r_text_lines.append("$r$ = N/A")
+            if SHOW_LINEAR_FIT:
+                r_text_lines.append(ci_text)
         else:
             r_text_lines.append("Correlation: N/A")
 
         # Quadratic fit R² (degree 2)
-        if n_pts_all >= 3 and not np.isnan(r2_quad):
+        if SHOW_QUADRATIC_FIT and n_pts_all >= 3 and not np.isnan(r2_quad):
             r_text_lines.append(f"Quadratic $R^2$ = {r2_quad:.4f}")
 
         r_text = "\n".join(r_text_lines)
@@ -1157,10 +1187,16 @@ if __name__ == "__main__":
         )
 
         # Legend for fit lines
-        fit_lines = [l for l in ax.get_lines() if l.get_label().startswith(("Linear fit", "Quadratic fit"))]
+        fit_lines = [
+            l
+            for l in ax.get_lines()
+            if l.get_label().startswith(("Linear fit", "Quadratic fit"))
+        ]
         fit_labels = [l.get_label() for l in fit_lines]
-        if fit_labels:
-            ax.legend(handles=fit_lines, labels=fit_labels, fontsize=10, loc="lower right")
+        if len(fit_lines) >= 1:
+            ax.legend(
+                handles=fit_lines, labels=fit_labels, fontsize=10, loc="lower right"
+            )
 
         fig.tight_layout()
         out_path = os.path.join(script_dir, "per_tick_active_states_all.png")
@@ -1178,34 +1214,40 @@ if __name__ == "__main__":
         ax.scatter(xs_f, ys_f, s=8, alpha=0.15, edgecolors="none")
 
         if len(ys_f) >= 2:
-            slope, intercept = np.polyfit(xs_f, ys_f, 1)
-            x_range = np.linspace(xs_f.min(), xs_f.max(), 2)
-            ax.plot(
-                x_range,
-                slope * x_range + intercept,
-                "r--",
-                alpha=0.6,
-                linewidth=1.5,
-                label="Linear fit",
-            )
-
-            # Quadratic fit (degree 2)
-            if len(ys_f) >= 3:
-                ss_tot_f = np.sum((ys_f - np.mean(ys_f)) ** 2)
-                coeffs = np.polyfit(xs_f, ys_f, 2)
-                p_quad = np.poly1d(coeffs)
-                x_range_q = np.linspace(xs_f.min(), xs_f.max(), 300)
+            if SHOW_LINEAR_FIT:
+                slope, intercept = np.polyfit(xs_f, ys_f, 1)
+                x_range = np.linspace(xs_f.min(), xs_f.max(), 2)
                 ax.plot(
-                    x_range_q,
-                    p_quad(x_range_q),
-                    "b:",
-                    alpha=0.55,
-                    linewidth=1.2,
-                    label="Quadratic fit",
+                    x_range,
+                    slope * x_range + intercept,
+                    "r--",
+                    alpha=0.6,
+                    linewidth=1.5,
+                    label="Linear fit",
                 )
 
-                ss_res = np.sum((ys_f - p_quad(xs_f)) ** 2)
-                r2_quad_f = (1 - ss_res / ss_tot_f) if ss_tot_f > 0 else float("nan")
+                # Quadratic fit (degree 2)
+                if SHOW_QUADRATIC_FIT and len(ys_f) >= 3:
+                    ss_tot_f = np.sum((ys_f - np.mean(ys_f)) ** 2)
+                    coeffs = np.polyfit(xs_f, ys_f, 2)
+                    p_quad = np.poly1d(coeffs)
+                    x_range_q = np.linspace(xs_f.min(), xs_f.max(), 300)
+                    ax.plot(
+                        x_range_q,
+                        p_quad(x_range_q),
+                        "b:",
+                        alpha=0.55,
+                        linewidth=1.2,
+                        label="Quadratic fit",
+                    )
+
+                    ss_res = np.sum((ys_f - p_quad(xs_f)) ** 2)
+                    r2_quad_f = (
+                        (1 - ss_res / ss_tot_f) if ss_tot_f > 0 else float("nan")
+                    )
+            else:
+                slope = intercept = float("nan")
+                r2_quad_f = float("nan")
         else:
             slope = intercept = float("nan")
             r2_quad_f = float("nan")
@@ -1246,13 +1288,14 @@ if __name__ == "__main__":
         r_text_lines = []
         n_pts_f = len(ys_f)
         if not np.isnan(r_val_f):
-            r_text_lines.append(f"$r$ = {r_val_f:.4f}")
-            r_text_lines.append(ci_text_f)
+            if SHOW_LINEAR_FIT:
+                r_text_lines.append(f"$r$ = {r_val_f:.4f}")
+                r_text_lines.append(ci_text_f)
         else:
             r_text_lines.append("Correlation: N/A")
 
         # Quadratic fit R² (degree 2)
-        if n_pts_f >= 3 and not np.isnan(r2_quad_f):
+        if SHOW_QUADRATIC_FIT and n_pts_f >= 3 and not np.isnan(r2_quad_f):
             r_text_lines.append(f"Quadratic $R^2$ = {r2_quad_f:.4f}")
 
         r_text = "\n".join(r_text_lines)
@@ -1268,10 +1311,16 @@ if __name__ == "__main__":
         )
 
         # Legend for fit lines
-        fit_lines = [l for l in ax.get_lines() if l.get_label().startswith(("Linear fit", "Quadratic fit"))]
+        fit_lines = [
+            l
+            for l in ax.get_lines()
+            if l.get_label().startswith(("Linear fit", "Quadratic fit"))
+        ]
         fit_labels = [l.get_label() for l in fit_lines]
-        if fit_labels:
-            ax.legend(handles=fit_lines, labels=fit_labels, fontsize=10, loc="lower right")
+        if len(fit_lines) >= 1:
+            ax.legend(
+                handles=fit_lines, labels=fit_labels, fontsize=10, loc="lower right"
+            )
 
         fig.tight_layout()
         out_path = os.path.join(script_dir, "per_tick_active_states_filtered.png")
