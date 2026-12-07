@@ -16,18 +16,27 @@ import numpy as np
 # Reuse the helpers that unwrap log format and pull telemetry values
 from log2graph import extract_active_states, extract_ticktimes
 from matplotlib import pyplot as plt
+from matplotlib.lines import Line2D
 from scipy.stats import pearsonr
 from scipy.stats import t as t_dist
 
 # Outlier thresholds — None means no limit on that dimension.
 # A model is excluded from filtered plots if it exceeds ANY threshold.
-OUTLIER_MAX_TICKTIME: float | None = 25.0
-OUTLIER_MAX_STATES: int | None = 100
+OUTLIER_MAX_TICKTIME: float | None = 100.0
+OUTLIER_MAX_STATES: int | None = 200
 OUTLIER_MAX_TRANSITIONS: int | None = None
 OUTLIER_MAX_VARIABLES: int | None = None
-OUTLIER_MAX_ACTIVESTATES: int | None = None
-SHOW_QUADRATIC_FIT: bool = True
+OUTLIER_MAX_ACTIVESTATES: int | None = 400
 SHOW_LINEAR_FIT: bool = True
+SHOW_QUADRATIC_FIT: bool = True
+
+Y_MARGIN_FACTOR: float = 0.05
+# Per-tick zoom limits (None means auto-detected from full data range).
+# When set, plots use all data points for fits but displays a tighter window.
+ZOOM_X_MIN: float | None = -5
+ZOOM_X_MAX: float | None = 180
+ZOOM_Y_MIN: float | None = -0.1
+ZOOM_Y_MAX: float | None = 2.7
 
 # Explicitly exclude models from KiCo active states scatter plots
 KI_CO_EXCLUDED_MODELS: set[str] = {"Plant", "Controller_Test"}
@@ -224,16 +233,16 @@ def make_scatter_plot(
             else "CI = N/A"
         )
         badge_lines = [
-            (f"$r$ = {r_val:.4f}\n" if show_linear_fit else ""),
-            f"$n$ = {n_pts}\n",
+            f"$n$ = {n_pts}",
+            f"$r$ = {r_val:.4f}" if show_linear_fit else "",
         ]
         if show_linear_fit:
             badge_lines.append(ci_text)
     elif not np.isnan(corr):
         if show_linear_fit:
-            badge_lines = [f"$r$ = {corr:.4f}", "N/A"]
+            badge_lines = [f"$n$ = {n_pts}", f"$r$ = {corr:.4f}"]
         else:
-            badge_lines = ["$r$ = N/A", ""]
+            badge_lines = [f"$n$ = {n_pts}", "$r$ = N/A"]
     else:
         badge_lines = ["Correlation: N/A", "N/A"]
 
@@ -257,11 +266,12 @@ def make_scatter_plot(
     elif show_linear_fit and r_without_max is not None:
         negmax_ci_text = f"$r_{{\\neg \\max}}$ = {r_without_max:.4f}"
 
+    if show_linear_fit:
+        badge_lines.append(negmax_ci_text if negmax_ci_text else "—")
+
     # Quadratic fit R² (degree 2)
     if show_quadratic_fit and n_pts >= 3 and not np.isnan(r2_quad):
         badge_lines.append(f"Quadratic $R^2$ = {r2_quad:.4f}")
-
-    badge_lines.append(negmax_ci_text if negmax_ci_text else "—")
 
     badge_text = "\n".join(badge_lines)
     ax.text(
@@ -364,13 +374,8 @@ def plot_per_tick_scatter(
     # Build badge text with R² values
     n_pts = len(y)
     r_text_lines: list[str] = []
-    if not np.isnan(corr):
-        if show_linear_fit:
-            r_text_lines.append(f"$r$ = {corr:.4f}")
-        else:
-            r_text_lines.append("$r$ = N/A")
-    else:
-        r_text_lines.append("Correlation: N/A")
+    if not np.isnan(corr) and show_linear_fit:
+        r_text_lines.append(f"$r$ = {corr:.4f}")
 
     # Quadratic fit R² (degree 2)
     if show_quadratic_fit and n_pts >= 3 and not np.isnan(r2_quad):
@@ -388,15 +393,17 @@ def plot_per_tick_scatter(
         bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.7),
     )
 
-    # Legend for fit lines
+    # Legend for fit lines + sample size
     lines = [
         l
         for l in ax.get_lines()
         if l.get_label().startswith(("Linear fit", "Quadratic fit"))
     ]
     labels = [l.get_label() for l in lines]
-    if len(lines) >= 1:
-        ax.legend(handles=lines, labels=labels, fontsize=8, loc="lower right")
+    n_line = Line2D([], [], linestyle="", marker="", color="white", alpha=0)
+    labels.append(f"$n$ = {n_pts}")
+    lines.append(n_line)
+    ax.legend(handles=lines, labels=labels, fontsize=8, loc="lower right")
 
     fig.tight_layout()
     if output_path:
@@ -1152,23 +1159,19 @@ if __name__ == "__main__":
         log_dir_names = " + ".join(
             os.path.basename(d) for d in log_dirs if os.path.isdir(d)
         )
-        ax.set_title(
-            f"Per-Tick Active States vs Ticktime (all logs, n={len(xs_arr):,})"
-        )
+        ax.set_title(f"Per-Tick Active States vs Ticktime (all logs)")
         ax.grid(True, alpha=0.3)
-        ax.set_ylim(-2, 65)
+        y_min_a = ys_arr.min()
+        y_max_a = np.percentile(ys_arr, 99)
+        y_margin_a = (y_max_a - y_min_a) * Y_MARGIN_FACTOR if y_max_a > y_min_a else 1.0
+        ax.set_ylim(y_min_a - y_margin_a, y_max_a + y_margin_a)
 
         r_text_lines = []
         n_pts_all = len(ys_arr)
-        if not np.isnan(r_val):
-            if SHOW_LINEAR_FIT:
-                r_text_lines.append(f"$r$ = {r_val:.4f}")
-            else:
-                r_text_lines.append("$r$ = N/A")
-            if SHOW_LINEAR_FIT:
-                r_text_lines.append(ci_text)
-        else:
-            r_text_lines.append("Correlation: N/A")
+        r_text_lines.append(f"$n$ = {n_pts_all:,}")
+        if not np.isnan(r_val) and SHOW_LINEAR_FIT:
+            r_text_lines.append(f"$r$ = {r_val:.4f}")
+            r_text_lines.append(ci_text)
 
         # Quadratic fit R² (degree 2)
         if SHOW_QUADRATIC_FIT and n_pts_all >= 3 and not np.isnan(r2_quad):
@@ -1177,7 +1180,7 @@ if __name__ == "__main__":
         r_text = "\n".join(r_text_lines)
         ax.text(
             0.95,
-            0.05,
+            0.12,
             r_text,
             transform=ax.transAxes,
             fontsize=12,
@@ -1205,8 +1208,8 @@ if __name__ == "__main__":
         print(f"\nPer-tick scatter (all logs): r={r_val:.4f}, n={len(xs_arr):,}")
         print(f"  Saved to per_tick_active_states_all.png ({len(xs_arr):,} points)")
 
-    # Plot FILTERED data (only if any ticks were dropped and we have remaining data)
-    if total_dropped > 0 and len(xs_filt) > 0:
+    # Plot FILTERED data (only if we have remaining data)
+    if len(xs_filt) > 0:
         xs_f = np.array(xs_filt, dtype=float)
         ys_f = np.array(ys_filt, dtype=float)
 
@@ -1282,17 +1285,19 @@ if __name__ == "__main__":
         ax.set_title(
             f"Per-Tick Active States vs Ticktime ({len(xs_f):,} ticks)\n({threshold_desc})"
         )
-        ax.set_ylim(-0.5, 5)
+        # Compute tight y-limits from data with a small margin
+        y_min_f = ys_f.min()
+        y_max_f = np.percentile(ys_f, 99)
+        y_margin = (y_max_f - y_min_f) * Y_MARGIN_FACTOR if y_max_f > y_min_f else 1.0
+        ax.set_ylim(y_min_f - y_margin, y_max_f + y_margin)
         ax.grid(True, alpha=0.3)
 
         r_text_lines = []
         n_pts_f = len(ys_f)
-        if not np.isnan(r_val_f):
-            if SHOW_LINEAR_FIT:
-                r_text_lines.append(f"$r$ = {r_val_f:.4f}")
-                r_text_lines.append(ci_text_f)
-        else:
-            r_text_lines.append("Correlation: N/A")
+        r_text_lines.append(f"$n$ = {n_pts_f:,}")
+        if not np.isnan(r_val_f) and SHOW_LINEAR_FIT:
+            r_text_lines.append(f"$r$ = {r_val_f:.4f}")
+            r_text_lines.append(ci_text_f)
 
         # Quadratic fit R² (degree 2)
         if SHOW_QUADRATIC_FIT and n_pts_f >= 3 and not np.isnan(r2_quad_f):
@@ -1301,7 +1306,7 @@ if __name__ == "__main__":
         r_text = "\n".join(r_text_lines)
         ax.text(
             0.95,
-            0.05,
+            0.12,
             r_text,
             transform=ax.transAxes,
             fontsize=12,
@@ -1327,10 +1332,124 @@ if __name__ == "__main__":
         fig.savefig(out_path)
         plt.close(fig)
         print(f"\nPer-tick scatter (filtered): r={r_val_f:.4f}, n={len(xs_f):,}")
-        print(
-            f"  Saved to per_tick_active_states_filtered.png ({len(xs_f):,} ticks, {total_dropped:,} outliers dropped)"
-        )
-    elif total_dropped == 0:
-        print("\nPer-tick scatter: no outlier thresholds set — filtering skipped.")
+        if total_dropped > 0:
+            print(
+                f"  Saved to per_tick_active_states_filtered.png ({len(xs_f):,} ticks, {total_dropped:,} outliers dropped)"
+            )
+        else:
+            print(
+                f"  Saved to per_tick_active_states_filtered.png ({len(xs_f):,} ticks, no filtering applied)"
+            )
     else:
         print("\nPer-tick scatter (filtered): no data remaining after filtering.")
+
+    # Zoomed per-tick plot — uses ALL data points for fits, but displays a
+    # tighter window (configured above) so smaller values are visible.
+    if len(xs_arr) > 0 and (ZOOM_X_MIN is not None or ZOOM_Y_MIN is not None):
+        xs_z = np.array(xs_all, dtype=float)
+        ys_z = np.array(ys_all, dtype=float)
+
+        fig_zoom, ax_zoom = plt.subplots(figsize=(12, 9), dpi=300)
+        ax_zoom.scatter(xs_z, ys_z, s=8, alpha=0.15, edgecolors="none")
+
+        # Initialize all variables before conditional blocks
+        corr_z = z_slope = z_intercept = z_r2_quad = float("nan")
+        r_val_z = float("nan")
+        ci_text_z = "95% CI = N/A"
+        x_min_z = ZOOM_X_MIN if ZOOM_X_MIN is not None else xs_z.min()
+        x_max_z = ZOOM_X_MAX if ZOOM_X_MAX is not None else xs_z.max()
+        y_min_z = ZOOM_Y_MIN if ZOOM_Y_MIN is not None else ys_z.min()
+        y_max_z = ZOOM_Y_MAX if ZOOM_Y_MAX is not None else ys_z.max()
+
+        if len(ys_z) >= 2:
+            r_val_z, p_val_z = _corr_with_p(xs_z, ys_z)
+
+        if SHOW_LINEAR_FIT and len(ys_z) >= 2:
+            corr_z = float(np.corrcoef(xs_z, ys_z)[0, 1])
+            ci_low_z, ci_high_z = _confidence_interval(xs_z, ys_z)
+            ci_text_z = (
+                f"95% CI = [{ci_low_z:.3f}, {ci_high_z:.3f}]"
+                if not np.isnan(ci_low_z)
+                else "95% CI = N/A"
+            )
+            z_slope, z_intercept = np.polyfit(xs_z, ys_z, 1)
+            x_range_z = np.linspace(x_min_z, x_max_z, 2)
+            ax_zoom.plot(
+                x_range_z,
+                z_slope * x_range_z + z_intercept,
+                "r--",
+                alpha=0.6,
+                linewidth=1.5,
+                label="Linear fit",
+            )
+
+        if SHOW_QUADRATIC_FIT and len(ys_z) >= 3:
+            ss_tot_z = np.sum((ys_z - np.mean(ys_z)) ** 2)
+            coeffs_z = np.polyfit(xs_z, ys_z, 2)
+            p_quad_z = np.poly1d(coeffs_z)
+            x_range_qz = np.linspace(x_min_z, x_max_z, 300)
+            ax_zoom.plot(
+                x_range_qz,
+                p_quad_z(x_range_qz),
+                "b:",
+                alpha=0.55,
+                linewidth=1.2,
+                label="Quadratic fit",
+            )
+
+            ss_res_z = np.sum((ys_z - p_quad_z(xs_z)) ** 2)
+            z_r2_quad = (1 - ss_res_z / ss_tot_z) if ss_tot_z > 0 else float("nan")
+
+        n_pts_z = len(ys_z)
+        r_text_lines_z = []
+        r_text_lines_z.append(f"$n$ = {n_pts_z:,}")
+
+        if not np.isnan(corr_z) and SHOW_LINEAR_FIT:
+            r_text_lines_z.append(f"$r$ = {r_val_z:.4f}")
+            r_text_lines_z.append(ci_text_z)
+
+        if SHOW_QUADRATIC_FIT and n_pts_z >= 3 and not np.isnan(z_r2_quad):
+            r_text_lines_z.append(f"Quadratic $R^2$ = {z_r2_quad:.4f}")
+
+        ax_zoom.set_xlabel("Active States")
+        ax_zoom.set_ylabel("Ticktime (ms)")
+        ax_zoom.set_xlim(x_min_z, x_max_z)
+        ax_zoom.set_ylim(y_min_z, y_max_z)
+        ax_zoom.set_title("Per-Tick Active States vs Ticktime (all logs — zoomed)")
+        ax_zoom.grid(True, alpha=0.3)
+
+        r_text_z = "\n".join(r_text_lines_z)
+        ax_zoom.text(
+            0.95,
+            0.12,
+            r_text_z,
+            transform=ax_zoom.transAxes,
+            fontsize=12,
+            verticalalignment="bottom",
+            horizontalalignment="right",
+            bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.7),
+        )
+
+        fit_lines_z = [
+            l
+            for l in ax_zoom.get_lines()
+            if l.get_label().startswith(("Linear fit", "Quadratic fit"))
+        ]
+        fit_labels_z = [l.get_label() for l in fit_lines_z]
+        if len(fit_lines_z) >= 1:
+            ax_zoom.legend(
+                handles=fit_lines_z, labels=fit_labels_z, fontsize=10, loc="lower right"
+            )
+
+        fig_zoom.tight_layout()
+        out_path_z = os.path.join(script_dir, "per_tick_active_states_zoomed.png")
+        fig_zoom.savefig(out_path_z)
+        plt.close(fig_zoom)
+        print(f"\nPer-tick scatter (zoomed): r={r_val_z:.4f}, n={n_pts_z:,}")
+        print(
+            f"  Saved to per_tick_active_states_zoomed.png ({n_pts_z:,} points, "
+            f"x=[{x_min_z:.1f}, {x_max_z:.1f}], y=[{y_min_z:.1f}, {y_max_z:.1f}])"
+        )
+
+    else:
+        print("\nPer-tick scatter (zoomed): no zoom limits configured — skipped.")

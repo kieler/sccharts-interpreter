@@ -187,14 +187,15 @@ def make_scatter_plot(
             else "CI = N/A"
         )
         badge_lines = [
-            (f"$r$ = {r_val:.4f} {_significance_stars(p_val)}\n" if show_linear_fit else ""),
-            f"$n$ = {n_pts}\n",
+            f"$n$ = {n_pts}",
+            f"$r$ = {r_val:.4f} {_significance_stars(p_val)}" if show_linear_fit else "",
         ]
         if show_linear_fit:
             badge_lines.append(ci_text)
     elif not np.isnan(corr):
         badge_lines = [
-            (f"$r$ = {corr:.4f}", "N/A") if show_linear_fit else ("$r$ = N/A", ""),
+            f"$n$ = {n_pts}",
+            (f"$r$ = {corr:.4f}" if show_linear_fit else "$r$ = N/A"),
         ]
     else:
         badge_lines = ["Correlation: N/A", "N/A"]
@@ -219,10 +220,11 @@ def make_scatter_plot(
     elif show_linear_fit and r_without_max is not None:
         negmax_ci_text = f"$r_{{\\neg \\max}}$ = {r_without_max:.4f}"
 
+    if show_linear_fit:
+        badge_lines.append(negmax_ci_text if negmax_ci_text else "—")
+
     if show_quadratic_fit and n_pts >= 3 and not np.isnan(r2_quad):
         badge_lines.append(f"Quadratic $R^2$ = {r2_quad:.4f}")
-
-    badge_lines.append(negmax_ci_text if negmax_ci_text else "—")
 
     badge_text = "\n".join(badge_lines)
     ax.text(
