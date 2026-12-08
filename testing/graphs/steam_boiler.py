@@ -76,8 +76,9 @@ if __name__ == "__main__":
                 },
             ),
             "Mode": (
-                "line",
+                "linebreak",
                 {
+                    "break_threshold": 0.5,
                     "color": "green",
                     "axis": "mode",
                     "linewidth": 3,

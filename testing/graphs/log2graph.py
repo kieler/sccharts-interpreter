@@ -36,9 +36,16 @@ Usage example (multiple files on one graph):
 Plot spec format:
     variable -> (plot_type, color_or_kwargs...)          # single log
     variable -> [(entry_per_log_file)]                    # multiple logs
-        plot_type: 'bar', 'line', or 'area'
+        plot_type: 'bar', 'line', 'area', or 'linebreak'
         color: string passed as the 'color' kwarg
-        linestyle (only for line): optional 3rd element ('-', '--', etc.)
+        linestyle (only for line/linebreak): optional 3rd element ('-', '--', etc.)
+
+The 'linebreak' type inserts NaN at large consecutive jumps so matplotlib
+won't draw connecting lines across discontinuities. It accepts an options
+dict as a 4th tuple element (after linestyle) or as keys in the dict form:
+
+        "Mode": ("linebreak", "green", "-", {"break_threshold": 0.5}),
+        "Mode": {"type": "linebreak", "color": "red", "linewidth": 2, "break_threshold": "auto"},
 
 For more control, pass a dict of keyword arguments instead:
     >>> log_to_graph(
@@ -77,7 +84,7 @@ from typing import Any, Dict, List, Literal, Tuple
 import matplotlib.pyplot as plt
 import numpy as np
 
-PlotType = Literal["bar", "line", "area"]
+PlotType = Literal["bar", "line", "area", "linebreak"]
 
 
 def _resolve_labelstyle(style) -> dict[str, Any]:
@@ -108,7 +115,7 @@ def _normalize_single_entry(
     """Normalize a single plot_spec entry (tuple or dict) into (type, attrs, axis_key, label_style)."""
     if isinstance(value, tuple):
         ptype = value[0]
-        if ptype not in ("bar", "line", "area"):
+        if ptype not in ("bar", "line", "area", "linebreak"):
             raise ValueError(f"Invalid plot type '{ptype}' for variable '{name}'.")
 
         attrs: Dict[str, Any] = {}
@@ -119,11 +126,15 @@ def _normalize_single_entry(
             else:
                 attrs["color"] = color_arg
 
-        if len(value) >= 3 and ptype == "line":
+        if len(value) >= 3 and ptype in ("line", "linebreak"):
             attrs["linestyle"] = value[2]
+
+        # Support a 4th element as an options dict (applies to all types).
+        if len(value) >= 4 and isinstance(value[3], dict):
+            attrs.update(value[3])
     elif isinstance(value, dict):
         ptype = value.get("type", "line")
-        if ptype not in ("bar", "line", "area"):
+        if ptype not in ("bar", "line", "area", "linebreak"):
             raise ValueError(f"Invalid plot type '{ptype}' for variable '{name}'.")
         attrs = dict(value)
     else:
@@ -312,6 +323,13 @@ def log_to_graph(
             if "linestyle" not in line_attrs and "ls" not in line_attrs:
                 line_attrs["linestyle"] = "-"
             ax.plot(x, y, **line_attrs)
+        elif ptype == "linebreak":
+            threshold = attrs.pop("break_threshold", "auto")
+            y = _apply_nan_breaks(y, threshold=threshold)
+            line_attrs = {k: v for k, v in attrs.items()}
+            if "linestyle" not in line_attrs and "ls" not in line_attrs:
+                line_attrs["linestyle"] = "-"
+            ax.plot(x, y, **line_attrs)
         elif ptype == "area":
             area_attrs = {k: v for k, v in attrs.items()}
             if "alpha" not in area_attrs:
@@ -378,6 +396,39 @@ def _extract_series(entries: list[dict[str, Any]], var_name: str) -> np.ndarray:
             except (TypeError, ValueError):
                 series.append(np.nan)
     return np.array(series)
+
+
+def _apply_nan_breaks(y: np.ndarray, threshold: float | Literal["auto"] = "auto") -> np.ndarray:
+    """Replace values in *y* with NaN where the absolute difference between
+    consecutive samples exceeds *threshold*.
+
+    Args:
+        y: 1-D array of values to break.
+        threshold: Absolute value for when a jump counts as discontinuous.
+            ``"auto"`` uses 5 % of the data range, which works well for
+            integer mode / state variables where you don't want connecting
+            lines but also don't want to tune thresholds per variable.
+
+    Returns:
+        A copy of *y* with NaN inserted at discontinuity points.
+    """
+    result = y.copy()
+    if len(result) < 2:
+        return result
+
+    if threshold == "auto":
+        rng = np.nanmax(result) - np.nanmin(result)
+        if rng <= 0:
+            return result  # constant signal, no breaks needed
+        threshold = rng * 0.05  # 5 % of data range
+
+    diff = np.abs(np.diff(result))
+    # pad with False so mask aligns (diff is one shorter than result);
+    # the jump marks the *after* sample as NaN
+    break_mask = np.zeros(len(result), dtype=bool)
+    break_mask[1:] = diff >= threshold
+    result[break_mask] = np.nan
+    return result
 
 
 def extract_ticktimes(entries: list[dict[str, Any]]) -> np.ndarray:
