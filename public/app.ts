@@ -438,3 +438,41 @@ resetButton.addEventListener("click", () => {
     console.error(err);
   }
 });
+
+// --- Theme toggle ---
+
+const themeToggle = document.getElementById("theme-toggle") as HTMLButtonElement;
+const iconSun = document.getElementById("icon-sun") as SVGElement;
+const iconMoon = document.getElementById("icon-moon") as SVGElement;
+
+function applyTheme(theme: "dark" | "light") {
+  document.documentElement.setAttribute("data-theme", theme);
+  localStorage.setItem("theme", theme);
+  if (theme === "dark") {
+    iconSun.style.display = "";
+    iconMoon.style.display = "none";
+  } else {
+    iconSun.style.display = "none";
+    iconMoon.style.display = "";
+  }
+}
+
+// init: saved preference or system preference
+(function initTheme() {
+  const saved = localStorage.getItem("theme");
+  if (saved === "light" || saved === "dark") {
+    applyTheme(saved);
+  } else if (window.matchMedia("(prefers-color-scheme: light)").matches) {
+    applyTheme("light");
+  } else {
+    applyTheme("dark");
+  }
+})();
+
+themeToggle.addEventListener("click", () => {
+  const current = document.documentElement.getAttribute("data-theme") as
+    | "dark"
+    | "light"
+    | null;
+  applyTheme(current === "light" ? "dark" : "light");
+});

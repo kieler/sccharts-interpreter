@@ -1,6 +1,34 @@
 :root {
   --button-color: #45aaf2;
   --button-disabled-color: #a5b1c2;
+
+  /* dark theme (default) */
+  --bg-body: #1a1a2e;
+  --bg-panel-header: #25253a;
+  --bg-var-card: #16162e;
+  --bg-textarea: #0d1117;
+  --bg-log: #0d1117;
+  --border-color: #30363d;
+  --text-primary: #e0e0e0;
+  --text-secondary: #8b949e;
+  --text-tertiary: #c9d1d9;
+  --text-on-button-shadow: rgba(0, 0, 0, 0.5);
+  --link-color: white;
+}
+
+[data-theme="light"] {
+  /* light theme overrides */
+  --bg-body: #f6f8fc;
+  --bg-panel-header: #e8eaef;
+  --bg-var-card: #ffffff;
+  --bg-textarea: #ffffff;
+  --bg-log: #ffffff;
+  --border-color: #d0d5dd;
+  --text-primary: #1a1a2e;
+  --text-secondary: #656d76;
+  --text-tertiary: #30363d;
+  --text-on-button-shadow: none;
+  --link-color: #1a1a2e;
 }
 
 * {
@@ -15,8 +43,8 @@ body {
 }
 body {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  background: #1a1a2e;
-  color: #e0e0e0;
+  background: var(--bg-body);
+  color: var(--text-primary);
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -45,11 +73,11 @@ body {
 }
 
 .panel-header {
-  background: #25253a;
-  border-bottom: 1px solid #30363d;
+  background: var(--bg-panel-header);
+  border-bottom: 1px solid var(--border-color);
   padding: 12px 16px;
   margin: 0;
-  color: #e0e0e0;
+  color: var(--text-primary);
 }
 
 .panel-content {
@@ -68,8 +96,8 @@ body {
 }
 
 .var-card {
-  background: #16162e;
-  border: 1px solid #30363d;
+  background: var(--bg-var-card);
+  border: 1px solid var(--border-color);
   border-radius: 4px;
   padding: 8px 12px;
   display: flex;
@@ -78,12 +106,12 @@ body {
 }
 
 .var-card .label {
-  color: #8b949e;
+  color: var(--text-secondary);
   min-width: 40px;
 }
 
 .var-card .val {
-  color: #c9d1d9;
+  color: var(--text-tertiary);
   flex: 1;
 }
 
@@ -122,11 +150,11 @@ body {
   padding: 12px;
   margin: 0 12px;
   flex: 1;
-  background: #0d1117;
-  color: #c9d1d9;
+  background: var(--bg-log);
+  color: var(--text-tertiary);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   line-height: 1.5;
-  border: 1px solid #30363d;
+  border: 1px solid var(--border-color);
   border-radius: 6px;
   overflow-y: auto;
   max-height: 15vh;
@@ -135,7 +163,7 @@ body {
 #toggle-log {
   padding: 4px 15px;
   background: none;
-  color: #e0e0e0;
+  color: var(--text-primary);
   border: none;
   cursor: pointer;
 }
@@ -149,11 +177,11 @@ body {
   flex: 1;
   margin: 8px 0;
   padding: 12px;
-  background: #0d1117;
-  color: #c9d1d9;
+  background: var(--bg-textarea);
+  color: var(--text-tertiary);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
-  border: 1px solid #30363d;
+  border: 1px solid var(--border-color);
   border-radius: 6px;
   resize: none;
   font-size: 14pt;
@@ -200,7 +228,7 @@ body {
 
 .button {
   color: white;
-  text-shadow: 1px 1px black;
+  text-shadow: 1px 1px var(--text-on-button-shadow);
   font-size: 12pt;
   min-height: 2em;
   border: none;
@@ -233,9 +261,44 @@ body {
 
 #github-link {
   text-decoration: none;
-  color: white;
+  color: var(--link-color);
   margin: 5px;
   margin-left: 35px;
+  opacity: 0.85;
+  transition: opacity 0.2s ease;
+}
+
+#github-link:hover {
+  opacity: 1;
+}
+
+#theme-toggle {
+  background: none;
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  padding: 6px 8px;
+  cursor: pointer;
+  border-radius: 4px;
+  margin-left: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+#theme-toggle:hover {
+  background: var(--bg-panel-header);
+}
+
+#theme-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
+#header #logo {
+  background: #f6f8fc;
+  padding: 3px;
+  border-radius: 4px;
 }
 
 #version-hash {
