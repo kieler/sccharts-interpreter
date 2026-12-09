@@ -100,12 +100,6 @@ export function parseExpression(
     );
   }
 
-  // This is here because sometimes the models in the test suite use | instead of || and js says false | false = 0
-  if (varType == "bool") {
-    if (result === 0) result = false;
-    else if (result === 1) result = true;
-  }
-
   return result;
 }
 

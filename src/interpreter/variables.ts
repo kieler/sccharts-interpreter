@@ -103,6 +103,11 @@ export function setVariable(
     return;
   }
 
+  // This is here because in SCCharts often the binary | is used instead
+  // of the boolean || and JS does: true | true = 1 for example
+  if (possibleVars.type == "bool" && (value == 1 || value == 0))
+    value = Boolean(value);
+
   possibleVars.value = value;
 }
 
