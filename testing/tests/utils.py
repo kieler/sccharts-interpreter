@@ -1,10 +1,10 @@
 import ast
 import json
 import os
-import subprocess
 import random
 import re
 import string
+import subprocess
 from pathlib import Path
 
 from typing_extensions import Any
@@ -101,6 +101,7 @@ def assert_subset(actual: list[dict[str, Any]], expected: list[dict[str, Any]]) 
     Extra trailing empty dicts in either list are silently allowed.
     This is because of the differing behaviour of the interpreter cli and the KiCo simulation cli, which continues even if the model is terminated.
     """
+
     for item in actual[len(expected) :]:
         assert item["variables"] == {}, (
             f"Length mismatch: extra step(s) in actual with content: {item}"
@@ -233,9 +234,7 @@ def get_model_info(model_path: Path) -> dict | None:
     json_path = model_path.with_suffix(".json")
     if not json_path.exists():
         # In langium mode the JSON is prefixed with "langium_"
-        langium_path = model_path.parent / (
-            "langium_" + model_path.stem + ".json"
-        )
+        langium_path = model_path.parent / ("langium_" + model_path.stem + ".json")
         if langium_path.exists():
             json_path = langium_path
         else:
@@ -278,7 +277,9 @@ def get_model_info(model_path: Path) -> dict | None:
         output_vars += sum(1 for v in chart_vars if v.get("isOutput"))
 
     # Derive the project root (parent of this utils.py's package).
-    _utils_root = Path(__file__).resolve().parent.parent.parent  # testing/tests/ -> testing/ -> sccharts-interpreter/
+    _utils_root = (
+        Path(__file__).resolve().parent.parent.parent
+    )  # testing/tests/ -> testing/ -> sccharts-interpreter/
 
     # Compile an .sctx file to langium JSON if no compiled JSON exists.
     def _compile_to_langium(sctx_path: Path) -> Path | None:
@@ -365,7 +366,9 @@ def get_model_info(model_path: Path) -> dict | None:
 
     # ---- Count states from external reference files ----------------------------
 
-    def _count_states_for_file(raw_path: str, chain: set[str] | None = None) -> tuple[int, int]:
+    def _count_states_for_file(
+        raw_path: str, chain: set[str] | None = None
+    ) -> tuple[int, int]:
         """Count states and transitions from a single external JSON file.
 
         Uses *per-call* cycle detection (``chain``) for transitive nested refs,
@@ -396,7 +399,7 @@ def get_model_info(model_path: Path) -> dict | None:
         # Cycle detection for transitive refs within the same branch.
         if raw_path in chain:
             return 0, 0
-        chain = set(chain)   # copy so children get their own chain prefix
+        chain = set(chain)  # copy so children get their own chain prefix
         chain.add(raw_path)
 
         try:
@@ -439,7 +442,9 @@ def get_model_info(model_path: Path) -> dict | None:
         ref_state_count += file_s * occ
         ref_transition_count += file_t * occ
 
-    uses_reference_charts = bool(all_referenced_files) or has_embedded_refs or has_link_refs
+    uses_reference_charts = (
+        bool(all_referenced_files) or has_embedded_refs or has_link_refs
+    )
 
     return {
         "model_name": model_name,

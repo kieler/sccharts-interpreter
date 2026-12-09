@@ -1,0 +1,12 @@
+scchart Suspend {
+  input bool I
+	output bool O
+	during do O = false
+
+	initial state Inner {
+		suspend if I
+
+		initial state A1
+		do O |= true go to A1
+	}
+}

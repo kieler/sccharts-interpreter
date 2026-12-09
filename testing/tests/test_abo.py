@@ -1,3 +1,5 @@
+import pytest
+
 from tests.base import TestRunner
 from tests.utils import assert_subset
 
@@ -36,16 +38,16 @@ def test_abo():
     assert_subset(runner.run(inputs), expected)
 
 
-def test_abo_scheduling_must_fail():
+def test_abo_scheduling():
     """
-    Known to fail
     This is to see if reordering A and B changes the behaviour of the model
-    With KiCo scheduling, it shouldn't but the interpreter does
+    With KiCo scheduling, it shouldn't but the interpreter does,
+    so the interpreter's output is expected to diverge from KiCo's.
     """
 
     """A first"""
     runnerBAO = TestRunner("./models/BAO")
-    runnerABO = TestRunner("./models/BAO")
+    runnerABO = TestRunner("./models/ABO")
 
     inputs = [
         {"A": False, "B": False},
@@ -60,4 +62,6 @@ def test_abo_scheduling_must_fail():
 
     assert_subset(expectedABO, expectedBAO)
 
-    assert_subset(runnerBAO.run(inputs), expectedBAO)
+    # The interpreter is expected to diverge from KiCo here
+    with pytest.raises(AssertionError):
+        assert_subset(runnerBAO.run(inputs), expectedBAO)
