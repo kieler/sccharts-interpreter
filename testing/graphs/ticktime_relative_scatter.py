@@ -188,7 +188,7 @@ def make_scatter_plot(
         )
         badge_lines = [
             f"$n$ = {n_pts}",
-            f"$r$ = {r_val:.4f} {_significance_stars(p_val)}" if show_linear_fit else "",
+            f"$r$ = {r_val:.4f}" if show_linear_fit else "",
         ]
         if show_linear_fit:
             badge_lines.append(ci_text)
@@ -245,7 +245,13 @@ def make_scatter_plot(
     ]
     labels = [l.get_label() for l in lines]
     if len(lines) >= 1:
-        ax.legend(handles=lines, labels=labels, fontsize=8, loc="lower right")
+        ax.legend(
+            handles=lines,
+            labels=labels,
+            fontsize=8,
+            loc="lower right",
+            bbox_to_anchor=(0.93, 0.03),
+        )
 
     fig.tight_layout()
     if output_path:

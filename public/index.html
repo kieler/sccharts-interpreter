@@ -12,7 +12,7 @@
     <div id="header">
       <h1>
         <img id="logo" src="/img/logo.png" height="75em" />
-        SCChart Interpreter v1 <span id="version-hash">(__GIT_HASH__)</span>
+        SCCharts Interpreter v1 <span id="version-hash">(__GIT_HASH__)</span>
       </h1>
 
       <a href="https://github.com/kieler/sccharts-interpreter" id="github-link">
@@ -37,7 +37,16 @@
 
       <button id="theme-toggle" aria-label="Toggle theme">
         <!-- sun icon (shown in dark mode) -->
-        <svg id="icon-sun" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg
+          id="icon-sun"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
           <circle cx="12" cy="12" r="5"></circle>
           <line x1="12" y1="1" x2="12" y2="3"></line>
           <line x1="12" y1="21" x2="12" y2="23"></line>
@@ -49,7 +58,17 @@
           <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
         </svg>
         <!-- moon icon (shown in light mode) -->
-        <svg id="icon-moon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+        <svg
+          id="icon-moon"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          style="display: none"
+        >
           <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
         </svg>
       </button>
@@ -57,7 +76,7 @@
 
     <div class="main-area">
       <div id="model-sctx" style="display: flex">
-        <h3 class="panel-header">SCChart Model</h3>
+        <h3 class="panel-header">SCCharts Model</h3>
         <div id="sctx-text-input" class="panel-content"></div>
         <div id="model-control" class="panel-content control-panel">
           <label
