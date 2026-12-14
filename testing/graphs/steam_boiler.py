@@ -6,7 +6,7 @@ if __name__ == "__main__":
             "./logs/custom/steam_boiler.json",
             "./logs/custom/steam_boiler_comp.json",
             "./logs/custom/steam_boiler_exp.json",
-            "./logs/custom/steam_boiler_exp_kico.json",
+            "./logs/custom/steam_boiler_exp_reorder.json",
         ],
         {
             "WaterLevel": [
@@ -14,28 +14,33 @@ if __name__ == "__main__":
                     "line",
                     {
                         "color": "blue",
-                        "linewidth": 3,
+                        "linewidth": 2,
                         "label": "Custom Interpreter Version",
                     },
                 ),
                 (
                     "line",
-                    {"color": "orange", "linewidth": 3, "label": "Compiled Simulation"},
+                    {
+                        "color": "orange",
+                        "linewidth": 2,
+                        "label": "Compiled Simulation",
+                    },
                 ),
                 (
                     "line",
                     {
                         "color": "purple",
-                        "linewidth": 3,
+                        "linewidth": 2,
                         "label": "Compiler Expanded Interpreted Version",
                     },
                 ),
                 (
                     "line",
                     {
-                        "color": "black",
-                        "linewidth": 1,
-                        "label": "Compiler Expanded Version",
+                        "color": "cyan",
+                        "linewidth": 2,
+                        "linestyle": "-.",
+                        "label": "Compiler Expanded Reordered Interpreted Version",
                     },
                 ),
             ],
@@ -44,7 +49,7 @@ if __name__ == "__main__":
                 {
                     "color": "yellow",
                     "linewidth": 2,
-                    "linestyle": "--",
+                    "linestyle": "dotted",
                     "label": "N1, N2",
                 },
             ),
@@ -53,7 +58,7 @@ if __name__ == "__main__":
                 {
                     "color": "yellow",
                     "linewidth": 2,
-                    "linestyle": "--",
+                    "linestyle": "dotted",
                     "label": "",
                 },
             ),
@@ -62,7 +67,7 @@ if __name__ == "__main__":
                 {
                     "color": "red",
                     "linewidth": 2,
-                    "linestyle": "--",
+                    "linestyle": "dotted",
                     "label": "M1, M2",
                 },
             ),
@@ -71,7 +76,7 @@ if __name__ == "__main__":
                 {
                     "color": "red",
                     "linewidth": 2,
-                    "linestyle": "--",
+                    "linestyle": "dotted",
                     "label": "",
                 },
             ),
@@ -81,7 +86,7 @@ if __name__ == "__main__":
                     "break_threshold": 0.5,
                     "color": "green",
                     "axis": "mode",
-                    "linewidth": 3,
+                    "linewidth": 2,
                     "label": "Operating Mode",
                 },
             ),
@@ -89,9 +94,9 @@ if __name__ == "__main__":
         "./graphs/steam_boiler_water_levels.png",
         "Steam Boiler",
         legend_kwargs={
-            "fontsize": 16,
-            "loc": "upper left",
+            "fontsize": 12,
         },
+        figsize=(10.0, 7.0),
         left_ylabel="Water Level (kg)",
         right_ylabel="Mode",
         right_yticks=[0, 1, 2, 3, 4, 5],

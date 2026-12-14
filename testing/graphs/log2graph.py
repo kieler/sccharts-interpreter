@@ -1,6 +1,10 @@
 """
 Plot log files from test runs using matplotlib.
 
+Every figure is saved twice: as a PNG in ``graphs/png/`` and as a vector PDF
+in ``graphs/pdf/`` (see :func:`save_figure`).  The *output_path* argument only
+supplies the file stem — its directory is ignored.
+
 Usage example (single file):
     >>> from testing.log2graph import log_to_graph
     >>> log_to_graph(
@@ -73,6 +77,23 @@ Use the 'axis' attribute to share a secondary axis between variables:
 Bar groups (when there are multiple bar variables):
     - All bars draw centered at the same x tick (overlaid by default).
     - Use 'width' in attrs to control bar width.
+
+Difference-to-reference plotting ('baseline'):
+    Add 'baseline': <log index> to a variable's plot config to plot that
+    variable as the difference to the same variable in another log file
+    (the reference).  The reference log itself is not plotted for that
+    variable; in a per-log style list its entry may be None (or anything —
+    it is ignored).  Requires multiple log files with equal tick counts
+    (logs are aligned by tick index).  A dashed zero line marks the
+    reference level.
+
+        "WaterLevel": [
+            None,  # reference log (index 0) — excluded from the plot
+            ("line", {"color": "blue", "baseline": 0}),
+        ],
+
+    Separately, a None entry in a per-log style list skips that log for
+    the variable.
 """
 
 from __future__ import annotations
@@ -85,6 +106,54 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 PlotType = Literal["bar", "line", "area", "linebreak"]
+
+# Directory containing this module — output folders are anchored here.
+GRAPHS_DIR = Path(__file__).resolve().parent
+
+# ── Figure sizing for LaTeX (A4) inclusion ──────────────────────────────
+# Figures are produced close to the size they will appear in the document
+# (~A4 text width), so fonts stay readable when scaled via
+# \includegraphics[width=\linewidth].  Tune these to taste.
+FIG_WIDTH: float = 6.5  # inches — approx. A4 text width
+FIG_HEIGHT: float = 4.5  # inches
+BASE_FONT_SIZE: float = 12  # points — base text size for all plots
+
+
+def apply_paper_style() -> None:
+    """Configure matplotlib so plot text is readable in LaTeX documents."""
+    plt.rcParams.update({"font.size": BASE_FONT_SIZE})
+
+
+def save_figure(
+    fig: plt.Figure, output_path: str | Path, dpi: int | None = None
+) -> Tuple[Path, Path]:
+    """Save *fig* as both a PNG and a PDF.
+
+    The stem of *output_path* is used as the file name; the figure is written
+    to ``graphs/png/<stem>.png`` and ``graphs/pdf/<stem>.pdf`` (directories are
+    created on demand).  *dpi* is forwarded to the PNG save only — the PDF is
+    vector, so resolution does not apply to it.
+
+    Args:
+        fig: The matplotlib figure to save.
+        output_path: Path (or bare file name) whose stem names the output
+            files.  Its directory component is ignored.
+        dpi: Optional resolution (in dots per inch) for the PNG output.
+
+    Returns:
+        A ``(png_path, pdf_path)`` tuple.
+    """
+    stem = Path(output_path).stem
+    png_path = GRAPHS_DIR / "png" / f"{stem}.png"
+    pdf_path = GRAPHS_DIR / "pdf" / f"{stem}.pdf"
+    png_path.parent.mkdir(parents=True, exist_ok=True)
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    if dpi is not None:
+        fig.savefig(png_path, dpi=dpi)
+    else:
+        fig.savefig(png_path)
+    fig.savefig(pdf_path)
+    return png_path, pdf_path
 
 
 def _resolve_labelstyle(style) -> dict[str, Any]:
@@ -111,8 +180,8 @@ def _resolve_labelstyle(style) -> dict[str, Any]:
 def _normalize_single_entry(
     name: str,
     value: Any,
-) -> Tuple[PlotType, Dict[str, Any], str | None, dict[str, Any] | None]:
-    """Normalize a single plot_spec entry (tuple or dict) into (type, attrs, axis_key, label_style)."""
+) -> Tuple[PlotType, Dict[str, Any], str | None, dict[str, Any] | None, int | None]:
+    """Normalize a single plot_spec entry (tuple or dict) into (type, attrs, axis_key, label_style, baseline)."""
     if isinstance(value, tuple):
         ptype = value[0]
         if ptype not in ("bar", "line", "area", "linebreak"):
@@ -151,7 +220,8 @@ def _normalize_single_entry(
         label_style = _resolve_labelstyle(ls)
 
     axis_key = attrs.pop("axis", None)
-    return ptype, attrs, axis_key, label_style
+    baseline = attrs.pop("baseline", None)
+    return ptype, attrs, axis_key, label_style, baseline
 
 
 def log_to_graph(
@@ -167,6 +237,7 @@ def log_to_graph(
     right_ylim: tuple[float, float] | None = None,
     legend_kwargs: dict[str, Any] | None = None,
     labels: list[str] | None = None,
+    figsize: tuple[float, float] | None = None,
 ) -> None:
     """Create a matplotlib figure from one or more test run log files.
 
@@ -181,7 +252,15 @@ def log_to_graph(
             - a single entry — shared style across all logs, labels auto-suffixed;
             - a **list** of entries (one per log) — fully independent styling.
 
-        output_path: Where to save the PNG image.
+            A config may include ``"baseline": <log index>`` to plot the
+            variable as the difference to the same variable in that (reference)
+            log — see the module docstring.  ``None`` entries in a per-log list
+            skip that log for the variable.
+
+        output_path: Path (or file name) whose stem names the output files.
+            The figure is saved as ``graphs/png/<stem>.png`` and
+            ``graphs/pdf/<stem>.pdf``; the directory of *output_path* is
+            ignored.  See :func:`save_figure`.
         title: Figure title (defaults to "Test Run Results").
         left_ylabel: Label for the primary (left) Y-axis.
         right_ylabel: Label for secondary (right) Y-axis(es).
@@ -201,11 +280,19 @@ def log_to_graph(
             file and a shared entry (see above) is used, ``labels`` acts as the
             suffix applied to every variable's auto-label (e.g. ``(Original)``).
             When omitted, the stem of each log file is used instead.
+        figsize: Optional ``(width, height)`` of the figure in inches; controls
+            the aspect ratio.  Defaults to ``(FIG_WIDTH, FIG_HEIGHT)``.  A wider
+            figure gives the plot more horizontal room — note that scaling it
+            to ``\\linewidth`` in LaTeX renders the text proportionally smaller.
+            The legend is placed below the plot by default (never on top of the
+            data) unless *legend_kwargs* specifies an explicit ``loc``.
 
     Raises:
         FileNotFoundError: If any log_path doesn't exist.
         ValueError: If a log file is empty or plot_spec has invalid entries.
     """
+    apply_paper_style()
+
     # ---- normalise log_path into a list ----
     if isinstance(log_path, (str, Path)):
         log_paths: List[Path] = [Path(log_path)]
@@ -220,9 +307,7 @@ def log_to_graph(
     n_logs = len(log_paths)
     if labels is not None:
         if len(labels) != n_logs:
-            raise ValueError(
-                f"Expected {n_logs} labels but got {len(labels)}."
-            )
+            raise ValueError(f"Expected {n_logs} labels but got {len(labels)}.")
         file_labels: List[str] = list(labels)
     else:
         file_labels = [p.stem for p in log_paths]
@@ -241,8 +326,18 @@ def log_to_graph(
 
     n_ticks = len(all_entries[0])
 
-    # ---- expand plot_spec into (name, type, attrs, axis_key, label_style, log_idx) ----
-    expanded_specs: List[Tuple[str, PlotType, Dict[str, Any], str | None, dict[str, Any] | None, int]] = []
+    # ---- expand plot_spec into (name, type, attrs, axis_key, label_style, log_idx, baseline) ----
+    expanded_specs: List[
+        Tuple[
+            str,
+            PlotType,
+            Dict[str, Any],
+            str | None,
+            dict[str, Any] | None,
+            int,
+            int | None,
+        ]
+    ] = []
 
     for name in plot_spec:
         value = plot_spec[name]
@@ -255,35 +350,75 @@ def log_to_graph(
                     f"(one per log file) but got {len(value)}."
                 )
             for log_idx, entry in enumerate(value):
-                ptype, attrs, axis_key, label_style = _normalize_single_entry(name, entry)
-                expanded_specs.append((name, ptype, attrs, axis_key, label_style, log_idx))
+                if entry is None:
+                    # None skips this log for this variable (e.g. the baseline log).
+                    continue
+                ptype, attrs, axis_key, label_style, baseline = _normalize_single_entry(
+                    name, entry
+                )
+                expanded_specs.append(
+                    (name, ptype, attrs, axis_key, label_style, log_idx, baseline)
+                )
         else:
             # Single entry with multiple logs — only from first log.
             if n_logs > 1:
-                base_type, base_attrs, base_axis, _ = _normalize_single_entry(name, value)
-                expanded_specs.append((name, base_type, base_attrs, base_axis, None, 0))
+                base_type, base_attrs, base_axis, _, base_baseline = (
+                    _normalize_single_entry(name, value)
+                )
+                expanded_specs.append(
+                    (name, base_type, base_attrs, base_axis, None, 0, base_baseline)
+                )
                 continue
             # One log — auto-suffix the label.
-            base_type, base_attrs, base_axis, _ = _normalize_single_entry(name, value)
+            base_type, base_attrs, base_axis, _, base_baseline = (
+                _normalize_single_entry(name, value)
+            )
             base_attrs["label"] = base_attrs.get("label", name) + f" ({file_labels[0]})"
-            expanded_specs.append((name, base_type, base_attrs, base_axis, None, 0))
+            expanded_specs.append(
+                (name, base_type, base_attrs, base_axis, None, 0, base_baseline)
+            )
+
+    # ---- validate baseline (difference-to-reference) usage ----
+    baselines = [b for *_, b in expanded_specs if b is not None]
+    if baselines:
+        if n_logs < 2:
+            raise ValueError("'baseline' differences require more than one log file.")
+        for b in baselines:
+            if not isinstance(b, int) or not 0 <= b < n_logs:
+                raise ValueError(
+                    f"'baseline' must be a log index between 0 and {n_logs - 1}, got {b!r}."
+                )
+        tick_counts = {len(entries) for entries in all_entries}
+        if len(tick_counts) > 1:
+            raise ValueError(
+                "Cannot plot baseline differences: log files have differing tick "
+                f"counts {sorted(tick_counts)}; logs are aligned by tick index."
+            )
 
     # ---- build figure with potentially multiple y-axes ----
     num_bars = sum(1 for _, t, *_ in expanded_specs if t == "bar")
     bar_width = 0.5
 
     has_secondary = any(_[3] is not None for _ in expanded_specs)
-    fig_height = min(max(6, n_ticks / 4), 10)
-    fig_width = min(max(12, n_ticks / 4), 20)
 
-    fig = plt.figure(figsize=(fig_width, fig_height))
+    fig = plt.figure(
+        figsize=figsize if figsize is not None else (FIG_WIDTH, FIG_HEIGHT)
+    )
 
     if has_secondary:
         ax_primary = fig.add_subplot(111)
         axes_by_key: Dict[str | None, plt.Axes] = {None: ax_primary}
         seen_keys: set[str | None] = {None}
 
-        for name, ptype, attrs, axis_key, _label_style, _log_idx in expanded_specs:
+        for (
+            name,
+            ptype,
+            attrs,
+            axis_key,
+            _label_style,
+            _log_idx,
+            _baseline,
+        ) in expanded_specs:
             if axis_key is not None and axis_key not in seen_keys:
                 ax_new = ax_primary.twinx()
                 if right_ylabel:
@@ -307,13 +442,25 @@ def log_to_graph(
                 series_map[key] = _extract_series(entries, name)
 
     # ---- plot each variable per log ----
-    for name, ptype, attrs, axis_key, label_style, log_idx in expanded_specs:
+    zero_line_axes: list[plt.Axes] = []
+    for name, ptype, attrs, axis_key, label_style, log_idx, baseline in expanded_specs:
         ax = axes_by_key[axis_key]
         entries = all_entries[log_idx]
         x = np.arange(len(entries))
         y = series_map.get((name, log_idx), np.array([]))
         if len(y) == 0:
             continue
+
+        if baseline is not None:
+            if log_idx == baseline:
+                # The reference log itself is not plotted.
+                continue
+            y = y - series_map[(name, baseline)]
+            if not any(ax is a for a in zero_line_axes):
+                ax.axhline(
+                    0, color="grey", linestyle="--", linewidth=0.8, alpha=0.6, zorder=0
+                )
+                zero_line_axes.append(ax)
 
         if ptype == "bar":
             bar_attrs = {k: v for k, v in attrs.items()}
@@ -352,7 +499,18 @@ def log_to_graph(
     ordered_labels_text: list[str] = []
     ordered_styles: list[dict[str, Any] | None] = []
 
-    for name, ptype, attrs, axis_key, label_style, _log_idx in expanded_specs:
+    for (
+        name,
+        ptype,
+        attrs,
+        axis_key,
+        label_style,
+        _log_idx,
+        _baseline,
+    ) in expanded_specs:
+        if _baseline is not None and _log_idx == _baseline:
+            # Reference log excluded from the plot — no legend entry either.
+            continue
         h_list, l_list = axes_by_key[axis_key].get_legend_handles_labels()
         legend_label = attrs.get("label", name)
         if legend_label in l_list:
@@ -361,9 +519,37 @@ def log_to_graph(
             ordered_labels_text.append(l_list[i])
             ordered_styles.append(label_style)
 
+    legend_reserve = 0.0
     if ordered_labels_text:
-        default_legend_kwargs: dict[str, Any] = {"loc": "best"}
-        merged_kwargs = {**default_legend_kwargs, **(legend_kwargs or {})}
+        user_legend_kwargs = dict(legend_kwargs or {})
+        if "loc" in user_legend_kwargs:
+            # Explicit placement requested by the caller — respect it as-is.
+            merged_kwargs = {"loc": "best", **user_legend_kwargs}
+        else:
+            # Default: place the legend below the plot so it never sits on
+            # top of the data, and reserve room at the bottom for it.
+            n_entries = len(ordered_labels_text)
+            n_cols = user_legend_kwargs.pop("ncol", None)
+            if n_cols is None:
+                # One column for up to four entries, two columns beyond that
+                # (tune via legend_kwargs["ncol"]).
+                n_cols = 1 if n_entries <= 4 else 2
+            n_rows = -(-n_entries // n_cols)
+            # Each legend row is roughly 1.6x the font size tall; add the
+            # frame padding plus a small gap above it.
+            row_in = plt.rcParams["font.size"] * 1.6 / 72.0
+            legend_h_in = n_rows * row_in + 0.25
+            fig_height_in = figsize[1] if figsize is not None else FIG_HEIGHT
+            legend_reserve = min(0.5, (legend_h_in + 0.15) / fig_height_in)
+            merged_kwargs = {
+                # Anchor in figure coordinates so the legend sits at the
+                # bottom of the page, clear of the data and axis labels.
+                "loc": "lower center",
+                "bbox_to_anchor": (0.5, 0.02),
+                "bbox_transform": fig.transFigure,
+                "ncol": n_cols,
+                **user_legend_kwargs,
+            }
         leg = ax_primary.legend(ordered_handles, ordered_labels_text, **merged_kwargs)
         # Apply per-label font properties via legend.get_texts()
         texts = leg.get_texts()
@@ -376,8 +562,11 @@ def log_to_graph(
                     props.set_style(style["style"])
                 text_item.set_fontproperties(props)
 
-    fig.tight_layout()
-    fig.savefig(output_path, dpi=150)
+    if legend_reserve:
+        fig.tight_layout(rect=[0, legend_reserve, 1, 1])
+    else:
+        fig.tight_layout()
+    save_figure(fig, output_path, dpi=300)
     plt.close(fig)
 
 
@@ -398,7 +587,9 @@ def _extract_series(entries: list[dict[str, Any]], var_name: str) -> np.ndarray:
     return np.array(series)
 
 
-def _apply_nan_breaks(y: np.ndarray, threshold: float | Literal["auto"] = "auto") -> np.ndarray:
+def _apply_nan_breaks(
+    y: np.ndarray, threshold: float | Literal["auto"] = "auto"
+) -> np.ndarray:
     """Replace values in *y* with NaN where the absolute difference between
     consecutive samples exceeds *threshold*.
 
@@ -498,8 +689,13 @@ def plot_timings(
         log_configs: List of ``(log_path)`` or ``(log_path, label)`` tuples.
         The optional third element is the x-axis label; when omitted it
         falls back to the file stem.
-        output_path: Where to save the PNG image.
+        output_path: Path (or file name) whose stem names the output files.
+            The figure is saved as ``graphs/png/<stem>.png`` and
+            ``graphs/pdf/<stem>.pdf``; the directory of *output_path* is
+            ignored.  See :func:`save_figure`.
     """
+    apply_paper_style()
+
     if not log_configs:
         raise ValueError(
             "log_configs must contain at least one (path, source_type) tuple."
@@ -521,7 +717,7 @@ def plot_timings(
             raise ValueError(f"No ticktime values found in {p}.")
         ticks_per_file.append(ticks)
         labels.append(entry[1] if len(entry) > 1 else p.stem)
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=(FIG_WIDTH, FIG_HEIGHT))
 
     n_files = len(ticks_per_file)
     x_ticks = np.arange(n_files)
@@ -547,5 +743,5 @@ def plot_timings(
     ax.set_yscale("log")
 
     fig.tight_layout()
-    fig.savefig(output_path, dpi=150)
+    save_figure(fig, output_path, dpi=300)
     plt.close(fig)

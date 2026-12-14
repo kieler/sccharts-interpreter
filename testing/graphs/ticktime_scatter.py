@@ -14,7 +14,14 @@ from pathlib import Path
 import numpy as np
 
 # Reuse the helpers that unwrap log format and pull telemetry values
-from log2graph import extract_active_states, extract_ticktimes
+from log2graph import (
+    FIG_HEIGHT,
+    FIG_WIDTH,
+    apply_paper_style,
+    extract_active_states,
+    extract_ticktimes,
+    save_figure,
+)
 from matplotlib import pyplot as plt
 from matplotlib.lines import Line2D
 from scipy.stats import pearsonr
@@ -170,7 +177,7 @@ def make_scatter_plot(
     show_quadratic_fit: bool = SHOW_QUADRATIC_FIT,
 ) -> tuple[float, float]:
     """Create and save a single scatter plot. Returns (correlation, slope)."""
-    fig, ax = plt.subplots(figsize=(8, 6), dpi=300)
+    fig, ax = plt.subplots(figsize=(FIG_WIDTH, FIG_HEIGHT), dpi=300)
 
     if outlier_mask is not None:
         plot_x = x_values[outlier_mask]
@@ -297,7 +304,7 @@ def make_scatter_plot(
 
     fig.tight_layout()
     if output_path:
-        fig.savefig(output_path)
+        save_figure(fig, output_path)
     plt.close(fig)
 
     return corr, slope
@@ -329,7 +336,7 @@ def plot_per_tick_scatter(
         print(f"  Warning: no valid data in {log_path}")
         return float("nan"), float("nan")
 
-    fig, ax = plt.subplots(figsize=(8, 6), dpi=300)
+    fig, ax = plt.subplots(figsize=(FIG_WIDTH, FIG_HEIGHT), dpi=300)
     ax.scatter(x, y, s=15, alpha=0.3, edgecolors="none")
 
     if len(y) >= 2:
@@ -407,7 +414,7 @@ def plot_per_tick_scatter(
 
     fig.tight_layout()
     if output_path:
-        fig.savefig(output_path)
+        save_figure(fig, output_path)
     plt.close(fig)
 
     return corr, slope
@@ -589,6 +596,7 @@ def load_kico_active_states_data(
 
 
 if __name__ == "__main__":
+    apply_paper_style()
     script_dir = os.path.dirname(os.path.abspath(__file__))
     base_dir = os.path.join(script_dir, "..")
     interpreter_dir = os.path.join(base_dir, "logs", "interpreter")
@@ -694,11 +702,11 @@ if __name__ == "__main__":
             ),
         )
 
-    print("\nSaved plots:")
+    print("\nSaved plots (in png/ and pdf/):")
     for dim_key, _ in dims:
-        print(f"  ticktime_scatter_vs_{dim_key}_all.png")
+        print(f"  ticktime_scatter_vs_{dim_key}_all")
         print(
-            f"  ticktime_scatter_vs_{dim_key}_filtered.png"
+            f"  ticktime_scatter_vs_{dim_key}_filtered"
             " (inlier-only — outliers excluded)"
         )
 
@@ -840,11 +848,11 @@ if __name__ == "__main__":
             ),
         )
 
-        print("\nSaved active states plots:")
-        print("  ticktime_scatter_vs_avg_active_states_all.png")
-        print("  ticktime_scatter_vs_avg_active_states_filtered.png")
-        print("  ticktime_scatter_vs_max_active_states_all.png")
-        print("  ticktime_scatter_vs_max_active_states_filtered.png")
+        print("\nSaved active states plots (in png/ and pdf/):")
+        print("  ticktime_scatter_vs_avg_active_states_all")
+        print("  ticktime_scatter_vs_avg_active_states_filtered")
+        print("  ticktime_scatter_vs_max_active_states_all")
+        print("  ticktime_scatter_vs_max_active_states_filtered")
 
     # ── KiCo Active States Scatter Plots (avg & max from interpreter) ──
     print("\nKiCo Active States — Summary:")
@@ -1034,11 +1042,11 @@ if __name__ == "__main__":
             ),
         )
 
-        print("\nSaved KiCo active states plots:")
-        print("  ticktime_scatter_vs_avg_active_states_all_kico.png")
-        print("  ticktime_scatter_vs_avg_active_states_filtered_kico.png")
-        print("  ticktime_scatter_vs_max_active_states_all_kico.png")
-        print("  ticktime_scatter_vs_max_active_states_filtered_kico.png")
+        print("\nSaved KiCo active states plots (in png/ and pdf/):")
+        print("  ticktime_scatter_vs_avg_active_states_all_kico")
+        print("  ticktime_scatter_vs_avg_active_states_filtered_kico")
+        print("  ticktime_scatter_vs_max_active_states_all_kico")
+        print("  ticktime_scatter_vs_max_active_states_filtered_kico")
 
     # ── Per-Tick Scatter (across all logs) ───────────────────────────
     log_dirs = [
@@ -1100,7 +1108,7 @@ if __name__ == "__main__":
         xs_arr = np.array(xs_all, dtype=float)
         ys_arr = np.array(ys_all, dtype=float)
 
-        fig, ax = plt.subplots(figsize=(12, 9), dpi=300)
+        fig, ax = plt.subplots(figsize=(FIG_WIDTH, FIG_HEIGHT), dpi=300)
         ax.scatter(xs_arr, ys_arr, s=8, alpha=0.15, edgecolors="none")
 
         if len(ys_arr) >= 2:
@@ -1202,18 +1210,20 @@ if __name__ == "__main__":
             )
 
         fig.tight_layout()
-        out_path = os.path.join(script_dir, "per_tick_active_states_all.png")
-        fig.savefig(out_path)
+        save_figure(fig, "per_tick_active_states_all.png")
         plt.close(fig)
         print(f"\nPer-tick scatter (all logs): r={r_val:.4f}, n={len(xs_arr):,}")
-        print(f"  Saved to per_tick_active_states_all.png ({len(xs_arr):,} points)")
+        print(
+            f"  Saved to png/per_tick_active_states_all.png and "
+            f"pdf/per_tick_active_states_all.pdf ({len(xs_arr):,} points)"
+        )
 
     # Plot FILTERED data (only if we have remaining data)
     if len(xs_filt) > 0:
         xs_f = np.array(xs_filt, dtype=float)
         ys_f = np.array(ys_filt, dtype=float)
 
-        fig, ax = plt.subplots(figsize=(12, 9), dpi=300)
+        fig, ax = plt.subplots(figsize=(FIG_WIDTH, FIG_HEIGHT), dpi=300)
         ax.scatter(xs_f, ys_f, s=8, alpha=0.15, edgecolors="none")
 
         if len(ys_f) >= 2:
@@ -1328,17 +1338,20 @@ if __name__ == "__main__":
             )
 
         fig.tight_layout()
-        out_path = os.path.join(script_dir, "per_tick_active_states_filtered.png")
-        fig.savefig(out_path)
+        save_figure(fig, "per_tick_active_states_filtered.png")
         plt.close(fig)
         print(f"\nPer-tick scatter (filtered): r={r_val_f:.4f}, n={len(xs_f):,}")
         if total_dropped > 0:
             print(
-                f"  Saved to per_tick_active_states_filtered.png ({len(xs_f):,} ticks, {total_dropped:,} outliers dropped)"
+                f"  Saved to png/per_tick_active_states_filtered.png and "
+                f"pdf/per_tick_active_states_filtered.pdf "
+                f"({len(xs_f):,} ticks, {total_dropped:,} outliers dropped)"
             )
         else:
             print(
-                f"  Saved to per_tick_active_states_filtered.png ({len(xs_f):,} ticks, no filtering applied)"
+                f"  Saved to png/per_tick_active_states_filtered.png and "
+                f"pdf/per_tick_active_states_filtered.pdf "
+                f"({len(xs_f):,} ticks, no filtering applied)"
             )
     else:
         print("\nPer-tick scatter (filtered): no data remaining after filtering.")
@@ -1349,7 +1362,7 @@ if __name__ == "__main__":
         xs_z = np.array(xs_all, dtype=float)
         ys_z = np.array(ys_all, dtype=float)
 
-        fig_zoom, ax_zoom = plt.subplots(figsize=(12, 9), dpi=300)
+        fig_zoom, ax_zoom = plt.subplots(figsize=(FIG_WIDTH, FIG_HEIGHT), dpi=300)
         ax_zoom.scatter(xs_z, ys_z, s=8, alpha=0.15, edgecolors="none")
 
         # Initialize all variables before conditional blocks
@@ -1442,12 +1455,12 @@ if __name__ == "__main__":
             )
 
         fig_zoom.tight_layout()
-        out_path_z = os.path.join(script_dir, "per_tick_active_states_zoomed.png")
-        fig_zoom.savefig(out_path_z)
+        save_figure(fig_zoom, "per_tick_active_states_zoomed.png")
         plt.close(fig_zoom)
         print(f"\nPer-tick scatter (zoomed): r={r_val_z:.4f}, n={n_pts_z:,}")
         print(
-            f"  Saved to per_tick_active_states_zoomed.png ({n_pts_z:,} points, "
+            f"  Saved to png/per_tick_active_states_zoomed.png and "
+            f"pdf/per_tick_active_states_zoomed.pdf ({n_pts_z:,} points, "
             f"x=[{x_min_z:.1f}, {x_max_z:.1f}], y=[{y_min_z:.1f}, {y_max_z:.1f}])"
         )
 

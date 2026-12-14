@@ -13,7 +13,13 @@ import os
 from typing import Callable
 
 import numpy as np
-from log2graph import extract_ticktimes
+from log2graph import (
+    FIG_HEIGHT,
+    FIG_WIDTH,
+    apply_paper_style,
+    extract_ticktimes,
+    save_figure,
+)
 from matplotlib import pyplot as plt
 
 # ── CATEGORY DEFINITIONS ───────────────────────────────────────────────
@@ -36,6 +42,7 @@ CATEGORIES: list[tuple[str, Callable[[dict], bool]]] = [
 # ── MAIN ───────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
+    apply_paper_style()
     script_dir = os.path.dirname(os.path.abspath(__file__))
     base_dir = os.path.join(script_dir, "..")
 
@@ -90,7 +97,7 @@ if __name__ == "__main__":
         )
 
     # ── Plot ───────────────────────────────────────────────────────────
-    fig, ax = plt.subplots(figsize=(12, 7), dpi=300)
+    fig, ax = plt.subplots(figsize=(FIG_WIDTH, FIG_HEIGHT), dpi=300)
 
     box_positions = list(range(len(cat_data)))
     all_values = (
@@ -138,6 +145,5 @@ if __name__ == "__main__":
     ax.grid(True, axis="y", alpha=0.3)
 
     fig.tight_layout()
-    out_path = os.path.join(script_dir, "ticktime_all.png")
-    fig.savefig(out_path, dpi=300)
-    print(f"Saved to {out_path}")
+    save_figure(fig, "ticktime_all.png")
+    print("Saved to png/ticktime_all.png and pdf/ticktime_all.pdf")

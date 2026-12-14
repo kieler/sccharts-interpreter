@@ -17,7 +17,14 @@ import os
 from pathlib import Path
 
 import numpy as np
-from log2graph import extract_active_states, extract_ticktimes
+from log2graph import (
+    FIG_HEIGHT,
+    FIG_WIDTH,
+    apply_paper_style,
+    extract_active_states,
+    extract_ticktimes,
+    save_figure,
+)
 from matplotlib import pyplot as plt
 from scipy.stats import pearsonr
 from scipy.stats import t as t_dist
@@ -125,7 +132,7 @@ def make_scatter_plot(
     show_quadratic_fit: bool = SHOW_QUADRATIC_FIT,
 ) -> tuple[float, float]:
     """Create and save a single scatter plot. Returns (correlation, slope)."""
-    fig, ax = plt.subplots(figsize=(8, 6), dpi=300)
+    fig, ax = plt.subplots(figsize=(FIG_WIDTH, FIG_HEIGHT), dpi=300)
 
     if outlier_mask is not None:
         plot_x = x_values[outlier_mask]
@@ -255,7 +262,7 @@ def make_scatter_plot(
 
     fig.tight_layout()
     if output_path:
-        fig.savefig(output_path)
+        save_figure(fig, output_path)
     plt.close(fig)
 
     return corr, slope
@@ -331,6 +338,7 @@ def load_paired_logs(
 # ── Main ─────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
+    apply_paper_style()
     script_dir = os.path.dirname(os.path.abspath(__file__))
     base_dir = os.path.join(script_dir, "..")
     interpreter_dir = os.path.join(base_dir, "logs", "interpreter")
@@ -433,7 +441,7 @@ if __name__ == "__main__":
                 script_dir, f"relative_scatter_vs_{dim_key}_all.png"
             ),
         )
-        saved_files.append(f"  relative_scatter_vs_{dim_key}_all.png")
+        saved_files.append(f"  relative_scatter_vs_{dim_key}_all")
 
         # 2. Filtered data
         slope_filt, _ = make_scatter_plot(
@@ -448,10 +456,10 @@ if __name__ == "__main__":
             ),
         )
         saved_files.append(
-            f"  relative_scatter_vs_{dim_key}_filtered.png"
+            f"  relative_scatter_vs_{dim_key}_filtered"
             " (inlier-only — outliers excluded)"
         )
 
-    print("\nSaved plots:")
+    print("\nSaved plots (in png/ and pdf/):")
     for f in saved_files:
         print(f)
