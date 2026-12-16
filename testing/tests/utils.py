@@ -292,7 +292,7 @@ def get_model_info(model_path: Path) -> dict | None:
             [
                 "npm",
                 "run",
-                "convert-sctx",
+                "convert",
                 str(sctx_path),
                 str(out_path),
             ],

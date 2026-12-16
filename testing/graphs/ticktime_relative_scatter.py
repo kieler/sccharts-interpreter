@@ -239,7 +239,7 @@ def make_scatter_plot(
         0.95,
         badge_text,
         transform=ax.transAxes,
-        fontsize=9,
+        fontsize=12,
         verticalalignment="top",
         horizontalalignment="right",
         bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.7),
@@ -255,7 +255,7 @@ def make_scatter_plot(
         ax.legend(
             handles=lines,
             labels=labels,
-            fontsize=8,
+            fontsize=12,
             loc="lower right",
             bbox_to_anchor=(0.93, 0.03),
         )

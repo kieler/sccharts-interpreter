@@ -99,6 +99,8 @@ Difference-to-reference plotting ('baseline'):
 from __future__ import annotations
 
 import json
+import math
+import textwrap
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Tuple
 
@@ -373,7 +375,11 @@ def log_to_graph(
             base_type, base_attrs, base_axis, _, base_baseline = (
                 _normalize_single_entry(name, value)
             )
-            base_attrs["label"] = base_attrs.get("label", name) + f" ({file_labels[0]})"
+            # An explicitly empty label suppresses the legend entry; leave
+            # it empty instead of suffixing it into a nameless entry.
+            label = base_attrs.get("label", name)
+            if label:
+                base_attrs["label"] = label + f" ({file_labels[0]})"
             expanded_specs.append(
                 (name, base_type, base_attrs, base_axis, None, 0, base_baseline)
             )
@@ -726,21 +732,35 @@ def plot_timings(
     stds = [t.std() if len(t) > 1 else 0.0 for t in ticks_per_file]
 
     ax.bar(x_ticks, means, yerr=stds, capsize=4)
-    for i, m in enumerate(means):
-        ax.text(
-            i + 0.23,
-            m * 1.02,
-            f"{m:,.5f} ms",
+    for i, (m, s) in enumerate(zip(means, stds)):
+        # Anchor the value label to the top of the error bar with a small
+        # point-based offset so it never overlaps the error bar itself
+        # (the y-axis is log-scaled, so a data-space margin is unreliable).
+        ax.annotate(
+            f"{m:,.4f} ms",
+            xy=(i, m + s),
+            xytext=(0, 5),
+            textcoords="offset points",
             ha="center",
             va="bottom",
-            fontdict={"fontsize": 12},
+            fontsize=12,
         )
     ax.set_xticks(x_ticks)
-    ax.set_xticklabels(labels, fontsize=10)
+    # Wrap long labels so they fit the category slot at the (narrow) paper
+    # figure width instead of running into each other.
+    ax.set_xticklabels(
+        [textwrap.fill(label, width=18) for label in labels], fontsize=10
+    )
     ax.set_ylabel("Mean tick time (ms)")
     ax.set_title("Mean ticktime")
     ax.grid(True, axis="y", alpha=0.3)
     ax.set_yscale("log")
+    # Leave a little headroom above the tallest error bar so its value
+    # label doesn't crowd the top spine of the plot.  get_ylim returns
+    # data coordinates even on a log axis, so add the margin in log10
+    # space (0.1 decades ≈ 26 %).
+    _, hi = ax.get_ylim()
+    ax.set_ylim(top=10 ** (math.log10(hi) + 0.3))
 
     fig.tight_layout()
     save_figure(fig, output_path, dpi=300)

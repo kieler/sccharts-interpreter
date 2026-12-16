@@ -30,12 +30,12 @@ from scipy.stats import t as t_dist
 # Outlier thresholds — None means no limit on that dimension.
 # A model is excluded from filtered plots if it exceeds ANY threshold.
 OUTLIER_MAX_TICKTIME: float | None = 100.0
-OUTLIER_MAX_STATES: int | None = 200
+OUTLIER_MAX_STATES: int | None = 100
 OUTLIER_MAX_TRANSITIONS: int | None = None
 OUTLIER_MAX_VARIABLES: int | None = None
 OUTLIER_MAX_ACTIVESTATES: int | None = 400
 SHOW_LINEAR_FIT: bool = True
-SHOW_QUADRATIC_FIT: bool = True
+SHOW_QUADRATIC_FIT: bool = False
 
 Y_MARGIN_FACTOR: float = 0.05
 # Per-tick zoom limits (None means auto-detected from full data range).
@@ -46,7 +46,7 @@ ZOOM_Y_MIN: float | None = -0.1
 ZOOM_Y_MAX: float | None = 2.7
 
 # Explicitly exclude models from KiCo active states scatter plots
-KI_CO_EXCLUDED_MODELS: set[str] = {"Plant", "Controller_Test"}
+KI_CO_EXCLUDED_MODELS: set[str] = {""}
 
 
 def load_interpreter_logs(log_dir: str) -> list[dict]:
@@ -286,7 +286,7 @@ def make_scatter_plot(
         0.95,
         badge_text,
         transform=ax.transAxes,
-        fontsize=9,
+        fontsize=12,
         verticalalignment="top",
         horizontalalignment="right",
         bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.7),
@@ -300,7 +300,7 @@ def make_scatter_plot(
     ]
     labels = [l.get_label() for l in lines]
     if len(lines) >= 1:
-        ax.legend(handles=lines, labels=labels, fontsize=8, loc="lower right")
+        ax.legend(handles=lines, labels=labels, fontsize=12, loc="lower right")
 
     fig.tight_layout()
     if output_path:
@@ -1048,6 +1048,86 @@ if __name__ == "__main__":
         print("  ticktime_scatter_vs_max_active_states_all_kico")
         print("  ticktime_scatter_vs_max_active_states_filtered_kico")
 
+        # ── KiCo Ticktime vs Number of States ─────────────────────────
+        print("\nKiCo States — Number of States (interpreter) / KiCo Ticktime:")
+
+        # Same paired model set as the KiCo active states plots; states come
+        # from the interpreter's model_info (the kico logs' own model_info is
+        # absent for some compiled models).  Active-states filtering is NOT
+        # applied here — that dimension is not an axis on this plot.
+        x_ks = np.array([m["states"] for m in models_kico_v2])
+        y_ks = np.array([m["kico_avg_ticktime"] for m in models_kico_v2])
+
+        outlier_mask_ks, excluded_ks = filter_models(
+            models_kico_v2,
+            OUTLIER_MAX_TICKTIME,
+            OUTLIER_MAX_STATES,
+            OUTLIER_MAX_TRANSITIONS,
+            OUTLIER_MAX_VARIABLES,
+        )
+        if excluded_ks:
+            for fname, reasons in excluded_ks:
+                print(f"  Excluded {fname}: {reasons}")
+
+        if len(models_kico_v2) >= 2:
+            r_all, p_all = _corr_with_p(x_ks, y_ks)
+            print(f"  Correlation (all): r={r_all:.4f}, n={len(x_ks)}")
+            if len(x_ks) >= 3:
+                max_idx = np.argmax(x_ks)
+                x_alt = np.delete(x_ks, max_idx)
+                y_alt = np.delete(y_ks, max_idx)
+                r_alt, _ = _corr_with_p(x_alt, y_alt)
+                print(f"    (without max-point: r={r_alt:.4f})")
+
+            x_filt = x_ks[outlier_mask_ks]
+            y_filt = y_ks[outlier_mask_ks]
+            r_filt, p_filt = (
+                _corr_with_p(x_filt, y_filt)
+                if len(x_filt) >= 2
+                else (float("nan"), None)
+            )
+            print(f"  Correlation (filtered): r={r_filt:.4f}, n={len(x_filt)}")
+            if len(x_filt) >= 3:
+                max_idx = np.argmax(x_filt)
+                x_alt = np.delete(x_filt, max_idx)
+                y_alt = np.delete(y_filt, max_idx)
+                r_alt, _ = _corr_with_p(x_alt, y_alt)
+                print(f"    (without max-point: r={r_alt:.4f})")
+
+        # Apply KI_CO_EXCLUDED_MODELS only to filtered plots (not 'all')
+        filt_mask_ks = outlier_mask_ks.copy() if excluded_kico_set else outlier_mask_ks
+        if excluded_kico_set:
+            for i, m in enumerate(models_kico_v2):
+                if m["filename"] in excluded_kico_set and filt_mask_ks[i]:
+                    filt_mask_ks[i] = False
+
+        make_scatter_plot(
+            models_kico_v2,
+            x_ks,
+            y_ks,
+            "Number of States",
+            title_suffix="all (KiCo ticktime)",
+            outlier_mask=None,
+            output_path=os.path.join(
+                script_dir, "ticktime_scatter_vs_states_all_kico.png"
+            ),
+        )
+        make_scatter_plot(
+            models_kico_v2,
+            x_ks,
+            y_ks,
+            "Number of States",
+            title_suffix="filtered (KiCo ticktime)",
+            outlier_mask=filt_mask_ks,
+            output_path=os.path.join(
+                script_dir, "ticktime_scatter_vs_states_filtered_kico.png"
+            ),
+        )
+
+        print("\nSaved KiCo states plots (in png/ and pdf/):")
+        print("  ticktime_scatter_vs_states_all_kico")
+        print("  ticktime_scatter_vs_states_filtered_kico")
+
     # ── Per-Tick Scatter (across all logs) ───────────────────────────
     log_dirs = [
         os.path.join(base_dir, "logs", "custom"),
@@ -1187,13 +1267,13 @@ if __name__ == "__main__":
 
         r_text = "\n".join(r_text_lines)
         ax.text(
+            0.05,
             0.95,
-            0.12,
             r_text,
             transform=ax.transAxes,
             fontsize=12,
-            verticalalignment="bottom",
-            horizontalalignment="right",
+            verticalalignment="top",
+            horizontalalignment="left",
             bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.7),
         )
 
@@ -1278,23 +1358,9 @@ if __name__ == "__main__":
             else "95% CI = N/A"
         )
 
-        threshold_desc = (
-            ", ".join(
-                f"{name} <= {val}"
-                for name, val in [
-                    ("ticktime", OUTLIER_MAX_TICKTIME),
-                    ("active_states", OUTLIER_MAX_ACTIVESTATES),
-                ]
-                if val is not None
-            )
-            or "None"
-        )
-
         ax.set_xlabel("Active States")
         ax.set_ylabel("Ticktime (ms)")
-        ax.set_title(
-            f"Per-Tick Active States vs Ticktime ({len(xs_f):,} ticks)\n({threshold_desc})"
-        )
+        ax.set_title("Per-Tick Active States vs Ticktime (filtered)")
         # Compute tight y-limits from data with a small margin
         y_min_f = ys_f.min()
         y_max_f = np.percentile(ys_f, 99)
@@ -1315,13 +1381,13 @@ if __name__ == "__main__":
 
         r_text = "\n".join(r_text_lines)
         ax.text(
+            0.05,
             0.95,
-            0.12,
             r_text,
             transform=ax.transAxes,
             fontsize=12,
-            verticalalignment="bottom",
-            horizontalalignment="right",
+            verticalalignment="top",
+            horizontalalignment="left",
             bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.7),
         )
 
@@ -1433,13 +1499,13 @@ if __name__ == "__main__":
 
         r_text_z = "\n".join(r_text_lines_z)
         ax_zoom.text(
+            0.05,
             0.95,
-            0.12,
             r_text_z,
             transform=ax_zoom.transAxes,
             fontsize=12,
-            verticalalignment="bottom",
-            horizontalalignment="right",
+            verticalalignment="top",
+            horizontalalignment="left",
             bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.7),
         )
 

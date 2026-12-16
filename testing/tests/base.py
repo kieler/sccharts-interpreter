@@ -201,7 +201,7 @@ class TestRunner:
             [
                 "npm",
                 "run",
-                "convert-sctx",
+                "convert",
                 str(sctx_path),
                 output_path,
             ],

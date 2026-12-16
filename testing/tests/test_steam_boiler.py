@@ -56,6 +56,7 @@ def test_steam_boiler():
 
     runnerExp = TestRunner(
         "../../models-private/sccharts/grille/SteamBoilerDF/expanded_and_manual_Plant",
+        no_log=True,
     )
     resultsExp = runnerExp.run(inputs)
     create_custom_log(resultsExp, "steam_boiler_exp")
