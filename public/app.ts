@@ -220,8 +220,10 @@ fileInput.addEventListener("change", (e: Event) => {
   const reader = new FileReader();
   reader.onload = () => {
     try {
+      const parseStart = performance.now();
       scchartModel = JSON.parse(reader.result as string);
-      loadModel(scchartModel);
+      const parseTime = performance.now() - parseStart;
+      loadModel(scchartModel, parseTime);
     } catch (err) {
       log(`${(err as Error).message}`, "error");
       console.error(err);
@@ -231,15 +233,21 @@ fileInput.addEventListener("change", (e: Event) => {
   reader.readAsText(file);
 });
 
-function loadModel(model: SCChartModel) {
+function loadModel(model: SCChartModel, parseTimeMs = 0) {
   outputHistory.textContent = "";
 
   if (!Array.isArray(model)) throw new Error("Expected array");
   log("[Init] Setting up context...");
 
+  const buildStart = performance.now();
   context = setupContext(model, false) as Context;
+  const buildtime = performance.now() - buildStart;
+  const totaltime = parseTimeMs + buildtime;
 
   log(`[OK] Model "${context.label}" loaded successfully.`);
+  log(
+    `[Load] Telemetry — parse: ${parseTimeMs.toFixed(2)} ms, build: ${buildtime.toFixed(2)} ms, total: ${totaltime.toFixed(2)} ms`,
+  );
   modelNameEl.textContent = `Model: ${context.label} (Last tick: — ms)`;
 
   renderModel(context as Context);
@@ -292,6 +300,7 @@ compileButton.addEventListener("click", async () => {
   const text = sctxTextInput.value;
 
   try {
+    const parseStart = performance.now();
     const model = preProcess(text);
 
     const services = createSCChartsServices(EmptyFileSystem);
@@ -309,9 +318,10 @@ compileButton.addEventListener("click", async () => {
     }
 
     const result = await convertSCTXtoSchema(document.parseResult.value, []);
+    const parseTime = performance.now() - parseStart;
     scchartModel = result;
 
-    loadModel(result);
+    loadModel(result, parseTime);
   } catch (err: any) {
     log(`[Compiler] Compilation failed: ${(err as Error).message}`, "error");
     return false;

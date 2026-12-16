@@ -265,6 +265,11 @@ components:
         model:
           type: string
           description: Label of the loaded root chart.
+        telemetry:
+          type: object
+          additionalProperties:
+            type: number
+          description: Load timings in milliseconds (parsetime, buildtime, totaltime).
 
     TickRequest:
       type: object
@@ -314,6 +319,11 @@ components:
         model:
           type: string
           description: Label of the currently loaded root chart.
+        telemetry:
+          type: object
+          additionalProperties:
+            type: number
+          description: Load timings in milliseconds (parsetime, buildtime, totaltime).
 
     ErrorResponse:
       type: object

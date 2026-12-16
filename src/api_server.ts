@@ -54,8 +54,12 @@ api.post("/setup", async (req, res) => {
   if (wonly) console.log("Warning-only mode enabled");
 
   let parsedModel: SCChartModel;
+  let parsetime = 0;
+  let buildtime = 0;
+  const loadStart = performance.now();
 
   try {
+    const parseStart = performance.now();
     if (body.format === "json") {
       if (!validateSCChart(modelInput as SCChartModel))
         return badRequest(
@@ -84,6 +88,7 @@ api.post("/setup", async (req, res) => {
         filePath,
       )) as SCChartModel;
     }
+    parsetime = performance.now() - parseStart;
   } catch (err: unknown) {
     if (err instanceof Error && err.message.startsWith("Local reference")) {
       return res.status(422).json({ error: err.message });
@@ -95,7 +100,9 @@ api.post("/setup", async (req, res) => {
   }
 
   try {
+    const buildStart = performance.now();
     globalContext = setupContext(parsedModel, wonly, filePath);
+    buildtime = performance.now() - buildStart;
     chartModel = parsedModel;
   } catch (err: unknown) {
     if (err instanceof Error && err.message.startsWith("Local reference")) {
@@ -107,9 +114,12 @@ api.post("/setup", async (req, res) => {
     );
   }
 
+  const totaltime = performance.now() - loadStart;
+
   return res.status(200).json({
     message: "Setup successful",
     model: globalContext.model[0].label,
+    telemetry: { parsetime, buildtime, totaltime },
   });
 });
 
@@ -139,8 +149,11 @@ api.post("/reset", (req, res) => {
   if (!globalContext || !chartModel)
     return badRequest(res, "No model loaded. Call /setup first.");
 
+  let buildtime = 0;
   try {
+    const buildStart = performance.now();
     globalContext = setupContext(chartModel, false, undefined);
+    buildtime = performance.now() - buildStart;
   } catch (err: unknown) {
     return serverError(
       res,
@@ -151,6 +164,7 @@ api.post("/reset", (req, res) => {
   return res.status(200).json({
     message: "Reset successful",
     model: globalContext.model[0].label,
+    telemetry: { parsetime: 0, buildtime, totaltime: buildtime },
   });
 });
 

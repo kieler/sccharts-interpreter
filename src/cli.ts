@@ -66,6 +66,8 @@ if (!filePath) {
   process.exit(1);
 }
 
+const loadStart = performance.now();
+
 let model: unknown;
 try {
   model = readFileSync(filePath, "utf-8");
@@ -75,6 +77,7 @@ try {
   process.exit(1);
 }
 
+const parseStart = performance.now();
 if (filePath.endsWith(".sctx")) {
   model = await convertSctxToJson(model as string);
 } else if (filePath.endsWith(".json")) {
@@ -83,6 +86,7 @@ if (filePath.endsWith(".sctx")) {
   console.error("Unsupported file type. Only .sctx and .json are supported.");
   process.exit(1);
 }
+const parsetime = performance.now() - parseStart;
 
 type Item = Record<string, boolean>;
 
@@ -91,6 +95,7 @@ let referenceMapping: Record<string, SCChartModel> = {};
 let attempts = 0;
 
 // Automatically and recursively convert referenced files
+const buildStart = performance.now();
 while (true) {
   try {
     globalContext = setupContext(
@@ -129,6 +134,8 @@ while (true) {
   }
 }
 
+const buildtime = performance.now() - buildStart;
+
 console.log("Setup successful. Model", globalContext.model[0].label, "loaded.");
 
 var returnVars: Record<string, any> = {};
@@ -142,7 +149,11 @@ for (const varName of globalContext.variables.keys()) {
     returnVars[varName] = value!.value;
   }
 }
-console.log(JSON.stringify(returnVars, null, 2));
+const totaltime = performance.now() - loadStart;
+const loadTelemetry = { parsetime, buildtime, totaltime };
+console.log(
+  JSON.stringify({ variables: returnVars, telemetry: loadTelemetry }, null, 2),
+);
 
 if (jsonInputs == undefined) {
   // Interactive mode: read inputs one tick at the time

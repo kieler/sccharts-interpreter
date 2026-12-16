@@ -1,6 +1,6 @@
 {
 	"name": "sccharts-interpreter",
-	"version": "0.6.4",
+	"version": "0.6.5",
 	"description": "Interpreter for the synchronous language SCChart",
 	"type": "module",
 	"bin": {
