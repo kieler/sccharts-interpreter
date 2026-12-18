@@ -28,6 +28,8 @@ def test_steam_boiler():
     inputs.insert(900, {"SimulateDefectSteamLevel": True})
     inputs.insert(900, {"SimulateDefectWaterLevel": True})
 
+    inputs = inputs[:1000]  # Cut off after 1000 ticks
+
     result = runner.run(inputs)
     create_custom_log(inputs, "steam_boiler_inputs")
     create_custom_log(result, "steam_boiler")

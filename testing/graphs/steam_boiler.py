@@ -22,10 +22,10 @@ LOGS = [
 # Per-log WaterLevel styles: (color, linestyle, label).
 # Shared by both the absolute and the deviation figure.
 STYLES = [
-    ("blue", "-", "Compiled Simulation"),
-    ("orange", (3, (1, 6)), "Custom Interpreter Version"),
-    ("purple", "-", "Compiler Expanded Interpreted Version"),
-    ("cyan", (0, (2, 5)), "Compiler Expanded Reordered Interpreted Version"),
+    ("blue", "-", "Model 1"),
+    ("orange", (3, (1, 6)), "Model 2"),
+    ("purple", "-", "Model 3"),
+    ("cyan", (0, (2, 5)), "Model 4"),
 ]
 
 # Shared "Operating Mode" linebreak spec for the secondary axis.
@@ -146,15 +146,15 @@ if __name__ == "__main__":
 
     plot_timings(
         [
-            ("./logs/custom/steam_boiler.json", "Custom Expansion"),
-            ("./logs/custom/steam_boiler_comp.json", "Compiled Version"),
+            ("./logs/custom/steam_boiler_comp.json", "Model 1 \n(compiled)"),
+            ("./logs/custom/steam_boiler.json", "Model 2 \n(interpreted)"),
             (
                 "./logs/custom/steam_boiler_exp.json",
-                "KiCo expanded version with Interpreter",
+                "Model 3 \n(interpreted)",
             ),
             (
                 "./logs/custom/steam_boiler_exp_reorder.json",
-                "KiCo expanded and reordered version with Interpreter",
+                "Model 4 \n(interpreted)",
             ),
         ],
         "./graphs/steam_boiler_time_comparison.png",

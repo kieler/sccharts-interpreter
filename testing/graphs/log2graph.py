@@ -226,6 +226,22 @@ def _normalize_single_entry(
     return ptype, attrs, axis_key, label_style, baseline
 
 
+def _has_explicit_label(value: Any) -> bool:
+    """True if a plot_spec entry sets an explicit ``"label"`` key.
+
+    The single-log auto-label suffix is only meant for variables whose label
+    is still the bare variable name; an explicit label is already
+    self-describing, so appending the log file name to it is redundant.
+    """
+    if isinstance(value, dict):
+        return "label" in value
+    if isinstance(value, tuple):
+        # The label may ride along in the attrs dict (2nd element) or the
+        # options dict (4th element).
+        return any(isinstance(elem, dict) and "label" in elem for elem in value[1:])
+    return False
+
+
 def log_to_graph(
     log_path: str | Path | list[str | Path],
     plot_spec: Any,
@@ -279,9 +295,10 @@ def log_to_graph(
             ``"label"`` key in a plot config to customise individual legend labels.
         labels: Optional list of label strings (one per log file).  Used as the
             identifier for each file in the legend.  When *log_path* is a single
-            file and a shared entry (see above) is used, ``labels`` acts as the
-            suffix applied to every variable's auto-label (e.g. ``(Original)``).
-            When omitted, the stem of each log file is used instead.
+            file, ``labels`` acts as the suffix applied to every variable that
+            does not carry an explicit ``"label"`` in its plot config (e.g.
+            ``(Original)``); variables with an explicit label keep it verbatim.
+            When omitted, the stem of each log file is used as the suffix.
         figsize: Optional ``(width, height)`` of the figure in inches; controls
             the aspect ratio.  Defaults to ``(FIG_WIDTH, FIG_HEIGHT)``.  A wider
             figure gives the plot more horizontal room — note that scaling it
@@ -371,14 +388,16 @@ def log_to_graph(
                     (name, base_type, base_attrs, base_axis, None, 0, base_baseline)
                 )
                 continue
-            # One log — auto-suffix the label.
+            # One log — auto-suffix the label with the log name, unless the
+            # spec set an explicit label (an explicit label is already
+            # self-describing, so the suffix would be redundant).
             base_type, base_attrs, base_axis, _, base_baseline = (
                 _normalize_single_entry(name, value)
             )
             # An explicitly empty label suppresses the legend entry; leave
             # it empty instead of suffixing it into a nameless entry.
             label = base_attrs.get("label", name)
-            if label:
+            if label and not _has_explicit_label(value):
                 base_attrs["label"] = label + f" ({file_labels[0]})"
             expanded_specs.append(
                 (name, base_type, base_attrs, base_axis, None, 0, base_baseline)

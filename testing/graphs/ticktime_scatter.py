@@ -43,7 +43,7 @@ Y_MARGIN_FACTOR: float = 0.05
 ZOOM_X_MIN: float | None = -5
 ZOOM_X_MAX: float | None = 180
 ZOOM_Y_MIN: float | None = -0.1
-ZOOM_Y_MAX: float | None = 2.7
+ZOOM_Y_MAX: float | None = 4
 
 # Explicitly exclude models from KiCo active states scatter plots
 KI_CO_EXCLUDED_MODELS: set[str] = {""}
@@ -171,6 +171,7 @@ def make_scatter_plot(
     y_values: np.ndarray,
     x_label: str,
     title_suffix: str = "",
+    title: str = "Average Ticktime of Interpreter",
     outlier_mask: np.ndarray | None = None,
     output_path: str = "",
     show_linear_fit: bool = SHOW_LINEAR_FIT,
@@ -227,7 +228,7 @@ def make_scatter_plot(
 
     ax.set_xlabel(x_label)
     ax.set_ylabel("Average Ticktime (ms)")
-    ax.set_title(f"Average Ticktime vs {x_label.title()} ({title_suffix})")
+    ax.set_title(f"{title} ({title_suffix})" if title_suffix else title)
     ax.grid(True, axis="y", alpha=0.3)
 
     # Correlation badge in the top-right corner (r, sample size, confidence interval)
@@ -375,7 +376,7 @@ def plot_per_tick_scatter(
 
     ax.set_xlabel("Active States")
     ax.set_ylabel("Ticktime (ms)")
-    ax.set_title(f"Per-Tick Active States vs Ticktime ({Path(log_path).stem})")
+    ax.set_title(f"Per-Tick Ticktime of Interpreter ({Path(log_path).stem})")
     ax.grid(True, alpha=0.3)
 
     # Build badge text with R² values
@@ -682,7 +683,6 @@ if __name__ == "__main__":
             x_vals,
             y_vals,
             x_label,
-            title_suffix="all",
             outlier_mask=None,
             output_path=os.path.join(
                 script_dir, f"ticktime_scatter_vs_{dim_key}_all.png"
@@ -777,7 +777,6 @@ if __name__ == "__main__":
             x_v2,
             y_v2,
             "Average Active States",
-            title_suffix="all",
             outlier_mask=None,
             output_path=os.path.join(
                 script_dir, "ticktime_scatter_vs_avg_active_states_all.png"
@@ -830,7 +829,6 @@ if __name__ == "__main__":
             x_v3,
             y_v3,
             "Max Active States",
-            title_suffix="all",
             outlier_mask=None,
             output_path=os.path.join(
                 script_dir, "ticktime_scatter_vs_max_active_states_all.png"
@@ -971,7 +969,7 @@ if __name__ == "__main__":
             x_k2,
             y_k2,
             "Average Active States",
-            title_suffix="all (KiCo ticktime)",
+            title="Average Ticktime of KiCo",
             outlier_mask=None,
             output_path=os.path.join(
                 script_dir, "ticktime_scatter_vs_avg_active_states_all_kico.png"
@@ -982,7 +980,8 @@ if __name__ == "__main__":
             x_k2,
             y_k2,
             "Average Active States",
-            title_suffix="filtered (KiCo ticktime)",
+            title="Average Ticktime of KiCo",
+            title_suffix="filtered",
             outlier_mask=filt_mask_k2,
             output_path=os.path.join(
                 script_dir, "ticktime_scatter_vs_avg_active_states_filtered_kico.png"
@@ -1024,7 +1023,7 @@ if __name__ == "__main__":
             x_k3,
             y_k3,
             "Max Active States",
-            title_suffix="all (KiCo ticktime)",
+            title="Average Ticktime of KiCo",
             outlier_mask=None,
             output_path=os.path.join(
                 script_dir, "ticktime_scatter_vs_max_active_states_all_kico.png"
@@ -1035,7 +1034,8 @@ if __name__ == "__main__":
             x_k3,
             y_k3,
             "Max Active States",
-            title_suffix="filtered (KiCo ticktime)",
+            title="Average Ticktime of KiCo",
+            title_suffix="filtered",
             outlier_mask=filt_mask_k3,
             output_path=os.path.join(
                 script_dir, "ticktime_scatter_vs_max_active_states_filtered_kico.png"
@@ -1106,7 +1106,7 @@ if __name__ == "__main__":
             x_ks,
             y_ks,
             "Number of States",
-            title_suffix="all (KiCo ticktime)",
+            title="Average Ticktime of KiCo",
             outlier_mask=None,
             output_path=os.path.join(
                 script_dir, "ticktime_scatter_vs_states_all_kico.png"
@@ -1117,7 +1117,8 @@ if __name__ == "__main__":
             x_ks,
             y_ks,
             "Number of States",
-            title_suffix="filtered (KiCo ticktime)",
+            title="Average Ticktime of KiCo",
+            title_suffix="filtered",
             outlier_mask=filt_mask_ks,
             output_path=os.path.join(
                 script_dir, "ticktime_scatter_vs_states_filtered_kico.png"
@@ -1247,7 +1248,7 @@ if __name__ == "__main__":
         log_dir_names = " + ".join(
             os.path.basename(d) for d in log_dirs if os.path.isdir(d)
         )
-        ax.set_title(f"Per-Tick Active States vs Ticktime (all logs)")
+        ax.set_title("Per-Tick Ticktime of Interpreter")
         ax.grid(True, alpha=0.3)
         y_min_a = ys_arr.min()
         y_max_a = np.percentile(ys_arr, 99)
@@ -1360,7 +1361,7 @@ if __name__ == "__main__":
 
         ax.set_xlabel("Active States")
         ax.set_ylabel("Ticktime (ms)")
-        ax.set_title("Per-Tick Active States vs Ticktime (filtered)")
+        ax.set_title("Per-Tick Ticktime of Interpreter (filtered)")
         # Compute tight y-limits from data with a small margin
         y_min_f = ys_f.min()
         y_max_f = np.percentile(ys_f, 99)
@@ -1494,7 +1495,7 @@ if __name__ == "__main__":
         ax_zoom.set_ylabel("Ticktime (ms)")
         ax_zoom.set_xlim(x_min_z, x_max_z)
         ax_zoom.set_ylim(y_min_z, y_max_z)
-        ax_zoom.set_title("Per-Tick Active States vs Ticktime (all logs — zoomed)")
+        ax_zoom.set_title("Per-Tick Ticktime of Interpreter (zoomed)")
         ax_zoom.grid(True, alpha=0.3)
 
         r_text_z = "\n".join(r_text_lines_z)

@@ -126,6 +126,7 @@ def make_scatter_plot(
     y_values: np.ndarray,
     x_label: str,
     title_suffix: str = "",
+    title: str = "Interpreter Ticktime Relative to Compiler",
     outlier_mask: np.ndarray | None = None,
     output_path: str = "",
     show_linear_fit: bool = SHOW_LINEAR_FIT,
@@ -181,7 +182,7 @@ def make_scatter_plot(
 
     ax.set_xlabel(x_label)
     ax.set_ylabel("Relative Ticktime\n(Interpreter / Compiler)")
-    ax.set_title(f"Relative Ticktime vs {x_label.title()} ({title_suffix})")
+    ax.set_title(f"{title} ({title_suffix})" if title_suffix else title)
     ax.grid(True, axis="y", alpha=0.3)
 
     # Correlation badge
@@ -435,7 +436,6 @@ if __name__ == "__main__":
             x_vals,
             y_vals,
             x_label,
-            title_suffix="all",
             outlier_mask=None,
             output_path=os.path.join(
                 script_dir, f"relative_scatter_vs_{dim_key}_all.png"
