@@ -1,5 +1,5 @@
-import { getScope, modelPrint, pre } from "./utils.js";
-import { Context, Severity, StateNode, Variable } from "./types.js";
+import { modelPrint, pre } from "./utils.js";
+import { Context, Severity, StateNode } from "./types.js";
 import { sanitizeKeysAndExpr } from "./jsKeywords.js";
 import {
   getLocalVariableMap,
@@ -13,7 +13,7 @@ function infixToAssignment(expr: string): string {
   // Turns something like A+=1 into A=A+1 for the eval() function
   return expr.replace(
     /([A-Za-z_]\w*(?:\[.*\])*)\s*([\+\-\*\/\%\&\|\^~\?]+)=\s*(.*)/,
-    (match, variable: string, op: string, rhs: string) => {
+    (_, variable: string, op: string, rhs: string) => {
       return `${variable} = ${variable} ${op} ${rhs}`;
     },
   );
@@ -31,7 +31,6 @@ function parseArrayRange(valueStr: string): string {
 export function parseExpression(
   expression: string,
   context: Context,
-  varType: string,
   node: StateNode,
 ): any {
   const localVarMap = getLocalVariableMap(context, node);
@@ -103,7 +102,10 @@ export function parseExpression(
   return result;
 }
 
-export function parseAction(
+/**
+ * Evaluate a effect expression of a transition or a state action.
+ */
+export function parseEffect(
   action: string,
   context: Context,
   node: StateNode,
@@ -126,12 +128,7 @@ export function parseAction(
       expression = part;
     }
 
-    const result = parseExpression(
-      expression,
-      context,
-      getVariableType(variable, node, context)!,
-      node,
-    );
+    const result = parseExpression(expression, context, node);
 
     if (variable.trim() == "") return;
 
@@ -166,7 +163,7 @@ export function parseAction(
 
       const indicesNum = [];
       for (let i = 0; i < indices.length; i++) {
-        indicesNum.push(parseExpression(indices[i], context, "int", node));
+        indicesNum.push(parseExpression(indices[i], context, node));
       }
 
       let target = array;
@@ -185,5 +182,31 @@ export function parseAction(
       }
       setVariable(variable.trim(), result, node, context);
     }
+  }
+}
+
+/**
+ * Evaluate a trigger expression of a transition or state action
+ * and return a boolean result.
+ */
+export function parseTrigger(
+  guard: string,
+  context: Context,
+  node: StateNode,
+): boolean {
+  if (!guard || guard.trim() === "") return true;
+
+  try {
+    const result = parseExpression(guard, context, node);
+    // Guards always expect boolean; coerce numeric results.
+    if (result === 0 || result === false || result == null) return false;
+    return true;
+  } catch (e) {
+    raise(
+      context,
+      Severity.Error,
+      `Failed to parse guard: ${guard} at node ${node.id}, Error: ${e}`,
+    );
+    return false;
   }
 }

@@ -1,7 +1,6 @@
 import { Severity, TickResult } from "./types.js";
 import { clearMessages, raise } from "./errors.js";
-import { parseAction, parseExpression } from "./actionParser.js";
-import { parseGuard } from "./guardParser.js";
+import { parseEffect, parseExpression, parseTrigger } from "./parser.js";
 import { Context, StateGraph, StateNode, TransitionEdge } from "./types.js";
 import { Action } from "../schema/types.js";
 import { assignInputVariables, getNumberOfActiveStates } from "./utils.js";
@@ -24,9 +23,7 @@ function getIndexedValue(
   for (const idx of indices) {
     if (!Array.isArray(current)) return undefined;
     const resolvedIndex =
-      typeof idx === "string"
-        ? parseExpression(idx, context, "int", node)
-        : idx;
+      typeof idx === "string" ? parseExpression(idx, context, node) : idx;
     current = current[resolvedIndex];
   }
   return current;
@@ -40,9 +37,9 @@ function addRegionsToRuntime(
 
   for (const graph of graphs) {
     if (graph.terminated) return;
-    if (!graph.initalNode) return;
+    if (!graph.initialNode) return;
 
-    if (!graph.activeNode) graph.activeNode = graph.initalNode;
+    if (!graph.activeNode) graph.activeNode = graph.initialNode;
     processNode(graph.activeNode, context, true);
   }
 }
@@ -74,7 +71,7 @@ function walkEdge(
 
   const guardPass =
     !edge.transition.guard ||
-    parseGuard(edge.transition.guard, context, edge.from);
+    parseTrigger(edge.transition.guard, context, edge.from);
 
   if (!guardPass) return false;
   if (!edge.to) return false;
@@ -100,7 +97,7 @@ function walkEdge(
   doActions(edge.from.exitActions, context, edge.from);
 
   if (edge.transition.action)
-    parseAction(edge.transition.action, context, edge.from);
+    parseEffect(edge.transition.action, context, edge.from);
 
   if (!edge.to.state.isFinal) edge.to.graph.terminated = false;
   edge.to.graph.activeNode = edge.to;
@@ -122,8 +119,8 @@ function walkEdge(
 
 function doActions(actions: Action[], context: Context, node: StateNode) {
   for (const action of actions) {
-    if (!action.guard || parseGuard(action.guard, context, node)) {
-      parseAction(action.action, context, node);
+    if (!action.guard || parseTrigger(action.guard, context, node)) {
+      parseEffect(action.action, context, node);
     }
   }
 }
@@ -159,9 +156,9 @@ function processNode(
     for (const subgraph of node.subgraphs) {
       if (subgraph.activeNode) {
         processNode(subgraph.activeNode, context);
-      } else if (subgraph.initalNode) {
+      } else if (subgraph.initialNode) {
         // If no activeNode exists, the graph has not been initialised
-        processNode(subgraph.initalNode, context);
+        processNode(subgraph.initialNode, context);
       }
     }
 
@@ -182,7 +179,7 @@ function processNode(
 
         let outerVal = getVariable(outer, node, context);
         if (outerVal === undefined) {
-          outerVal = parseExpression(outer, context, "", node);
+          outerVal = parseExpression(outer, context, node);
         }
 
         // If indices exist, extract the specific element from the outer array;
@@ -196,7 +193,9 @@ function processNode(
       }
     }
 
-    const _results = tick(node.referencedContext, {}, false);
+    // If the result of this tick is ever needed
+    // this is normal tick(), so it still returns it
+    tick(node.referencedContext, {}, false);
 
     // OUTPUT PASS: inner → outer
     for (const [outer, mappings] of node.referencedVarMap.entries()) {

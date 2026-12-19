@@ -145,7 +145,7 @@ api.post("/tick", (req, res) => {
   }
 });
 
-api.post("/reset", (req, res) => {
+api.post("/reset", (_, res) => {
   if (!globalContext || !chartModel)
     return badRequest(res, "No model loaded. Call /setup first.");
 
@@ -176,6 +176,6 @@ api.get("/shutdown", (_req, res) => {
 
 const PORT = process.env.PORT ?? 19339;
 
-const server = api.listen(PORT, () =>
+api.listen(PORT, () =>
   console.log(`Server running on http://localhost:${PORT}`),
 );

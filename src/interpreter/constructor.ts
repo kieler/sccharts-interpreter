@@ -13,7 +13,7 @@ import type {
 } from "../schema/types.js";
 import { createFakeRootRegion, emptyContext, getScope } from "./utils.js";
 import { readFileSync } from "node:fs";
-import { createVariable, getVariable, setPreVariables } from "./variables.js";
+import { createVariable, setPreVariables } from "./variables.js";
 
 function addVariable(
   context: Context,
@@ -50,7 +50,7 @@ function constructRegion(
     parent: parentState,
     edges: [],
     nodes: [],
-    initalNode: undefined,
+    initialNode: undefined,
     activeNode: undefined,
     terminated: false,
   };
@@ -72,7 +72,7 @@ function constructRegion(
       graph: graph,
     };
 
-    if (state.isInitial) graph.initalNode = stateNode;
+    if (state.isInitial) graph.initialNode = stateNode;
     context.nodeMap.set(
       JSON.stringify({ id: state.id, scope: getScope(graph) }),
       stateNode,
@@ -188,7 +188,7 @@ function constructRegion(
         context.localModels, // carry the full model through nested calls
       );
       stateNode.referencedContext.graph.activeNode =
-        stateNode.referencedContext.graph.initalNode;
+        stateNode.referencedContext.graph.initialNode;
 
       stateNode.referencedVarMap = mapReferenceVariables(
         state.reference.parameters,

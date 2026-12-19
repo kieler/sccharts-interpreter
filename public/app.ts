@@ -144,7 +144,7 @@ function logTermination(tick: number) {
 }
 
 function updateVariables(context: Context) {
-  const initialNode = context.graph.initalNode!;
+  const initialNode = context.graph.initialNode!;
   function helper(panel: HTMLDivElement) {
     for (let i = 0; i < panel.children.length; i++) {
       const nameEl =
@@ -172,7 +172,7 @@ function renderModel(context: Context) {
   outputsPanel.innerHTML = "";
 
   const varNames = Array.from(context.variables.keys()).sort();
-  const initialNode = context.graph.initalNode!;
+  const initialNode = context.graph.initialNode!;
 
   for (const name of varNames) {
     const value = getVariable(name, initialNode, context);
@@ -253,7 +253,7 @@ function loadModel(model: SCChartModel, parseTimeMs = 0) {
   renderModel(context as Context);
 
   const varsForLog: Record<string, unknown> = {};
-  const initialNode = (context as Context).graph.initalNode!;
+  const initialNode = (context as Context).graph.initialNode!;
   for (const [name] of (context as Context).variables.entries()) {
     varsForLog[name] = getVariable(name, initialNode, context as Context);
   }
@@ -451,7 +451,9 @@ resetButton.addEventListener("click", () => {
 
 // --- Theme toggle ---
 
-const themeToggle = document.getElementById("theme-toggle") as HTMLButtonElement;
+const themeToggle = document.getElementById(
+  "theme-toggle",
+) as HTMLButtonElement;
 const iconSun = document.getElementById("icon-sun") as SVGElement;
 const iconMoon = document.getElementById("icon-moon") as SVGElement;
 

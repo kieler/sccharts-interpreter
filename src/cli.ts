@@ -230,18 +230,22 @@ if (jsonInputs == undefined) {
 
   for (const input of inputs) {
     const result = tick(globalContext, input);
-    if (IOonly) {
+    var outputVars: Record<string, any> = {};
+    if (Oonly || IOonly) {
       // Output variables only
-      var outputVars: Record<string, any> = {};
       for (const varName of globalContext.outputVariables) {
         outputVars[varName] = result.variables[varName];
       }
+    } else if (Ionly || IOonly) {
+      // Input variables only
       for (const varName of globalContext.inputVariables) {
         outputVars[varName] = result.variables[varName];
       }
-
-      result.variables = outputVars;
+    } else {
+      outputVars = result.variables;
     }
+    result.variables = outputVars;
+
     console.log(JSON.stringify(result, null, 2));
 
     if (result.terminated) {
@@ -249,5 +253,4 @@ if (jsonInputs == undefined) {
       process.exit(0);
     }
   }
-  // Flush timing data even if the model didn't terminate
 }

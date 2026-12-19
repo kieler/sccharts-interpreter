@@ -8,7 +8,7 @@ function usage_error() {
 }
 
 const inputFilePath = process.argv[2];
-const ourputFilePath = process.argv[3];
+const outputFilePath = process.argv[3];
 const inPlace = process.argv.includes("-ip");
 
 if (!inputFilePath) {
@@ -25,9 +25,9 @@ if (inPlace) {
     inputFilePath.replace(".sctx", ".json"),
     JSON.stringify(jsonModel, null, 2),
   );
-} else if (ourputFilePath) {
-  console.log("Saving to", ourputFilePath);
-  writeFileSync(ourputFilePath, JSON.stringify(jsonModel, null, 2));
+} else if (outputFilePath) {
+  console.log("Saving to", outputFilePath);
+  writeFileSync(outputFilePath, JSON.stringify(jsonModel, null, 2));
 } else {
   console.log(JSON.stringify(jsonModel, null, 2));
 }

@@ -72,7 +72,7 @@ export function emptyContext(model: SCChartModel, id: string): Context {
       parent: undefined,
       edges: [],
       nodes: [],
-      initalNode: undefined,
+      initialNode: undefined,
       activeNode: undefined,
       terminated: false,
     },
@@ -96,7 +96,7 @@ export function assignInputVariables(
       setVariable(
         variableName,
         inputs[variableName],
-        context.graph.initalNode!,
+        context.graph.initialNode!,
         context,
       );
     } else if (variableName.includes("[")) {
@@ -107,7 +107,7 @@ export function assignInputVariables(
         name,
         index,
         inputs[variableName],
-        context.graph.initalNode!,
+        context.graph.initialNode!,
         context,
       );
     }
@@ -135,7 +135,7 @@ export function setupContext(
     effectiveLocalModel,
   );
   context.localModels = effectiveLocalModel;
-  context.graph.activeNode = context.graph.initalNode;
+  context.graph.activeNode = context.graph.initialNode;
 
   return context;
 }

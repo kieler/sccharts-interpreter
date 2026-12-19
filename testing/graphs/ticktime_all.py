@@ -28,10 +28,6 @@ CATEGORIES: list[tuple[str, Callable[[dict], bool]]] = [
     ("All models", lambda mi: True),
     ("States < 4", lambda mi: mi.get("states", 0) < 4),
     ("States >= 4", lambda mi: mi.get("states", 0) >= 4),
-    (
-        "States > 25",
-        lambda mi: mi.get("states", 0) > 25,
-    ),  # Do we want this? It is a single model but it shows the trend of larger models being less slow
     ("Transitions < 3", lambda mi: mi.get("transitions", 0) < 3),
     ("Transitions >= 3", lambda mi: mi.get("transitions", 0) >= 3),
     ("Variables < 4", lambda mi: mi.get("variables", 0) < 4),

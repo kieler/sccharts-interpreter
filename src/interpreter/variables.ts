@@ -1,4 +1,4 @@
-import { parseExpression } from "./actionParser.js";
+import { parseExpression } from "./parser.js";
 import { Context, StateNode, Variable } from "./types.js";
 import { getScope, getVariableScope } from "./utils.js";
 
@@ -15,14 +15,14 @@ function getArrayContainer(
     const idx = indices[i];
     const resolvedIndex =
       typeof idx === "string"
-        ? (parseExpression(idx, context, "int", node) as number)
+        ? (parseExpression(idx, context, node) as number)
         : idx;
     current = current[resolvedIndex];
   }
   const lastIdx = indices[indices.length - 1];
   const finalResolved =
     typeof lastIdx === "string"
-      ? (parseExpression(lastIdx, context, "int", node) as number)
+      ? (parseExpression(lastIdx, context, node) as number)
       : lastIdx;
 
   if (!Array.isArray(current)) return undefined;
@@ -189,7 +189,7 @@ export function setVariableByIndex(
     const lastIdx = indices[indices.length - 1];
     const resolvedIdx: number =
       typeof lastIdx === "string"
-        ? (parseExpression(lastIdx, context, "int", node) as number)
+        ? (parseExpression(lastIdx, context, node) as number)
         : lastIdx;
     container[resolvedIdx] = value;
   }
@@ -210,7 +210,7 @@ function initialArrayValues(
 
   var sizeInt: number;
   if (typeof size == "string") {
-    sizeInt = parseExpression(size, context, "int", node);
+    sizeInt = parseExpression(size, context, node);
   } else {
     sizeInt = size;
   }
@@ -243,7 +243,7 @@ export function createVariable(
 
   const isArray = cardinalities.length > 0;
 
-  if (!value) {
+  if (value === undefined) {
     if (isArray) {
       value = initialArrayValues(
         cardinalities,
@@ -255,7 +255,7 @@ export function createVariable(
       value = defaultValues[type];
     }
   } else {
-    value = parseExpression(value, context, type, node);
+    value = parseExpression(value, context, node);
   }
 
   const variable: Variable = {

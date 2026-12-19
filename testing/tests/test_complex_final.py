@@ -2,7 +2,7 @@ from tests.base import TestRunner
 from tests.utils import assert_subset
 
 
-def test_final_complex():
+def test_complex_final():
     """Testing if complex final states work properly"""
     runner = TestRunner("./models/ComplexFinal")
 

@@ -46,7 +46,7 @@ export interface StateGraph {
   parent: StateNode | undefined;
   edges: TransitionEdge[];
   nodes: StateNode[];
-  initalNode?: StateNode;
+  initialNode?: StateNode;
   terminated: boolean;
   activeNode: StateNode | undefined;
 }
